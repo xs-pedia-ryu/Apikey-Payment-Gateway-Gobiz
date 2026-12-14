@@ -1,7 +1,7 @@
 {
-  "name": "xspedia-pay-gateway",
+  "name": "xs-pedia-payment-gateway-gobiz",
   "version": "2.0.0",
-  "description": "XS-PEDIA Payment Gateway QRIS (GoBiz) - realtime, auto token refresh",
+  "description": "XS-PEDIA Payment Gateway GoBiz Merchant Real-Time QRIS, Auto Refresh Token & API Docs",
   "main": "app.js",
   "scripts": {
     "start": "node app.js"
