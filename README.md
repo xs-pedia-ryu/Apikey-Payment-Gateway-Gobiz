@@ -1,33 +1,25 @@
-# XS-PEDIA Pay: Payment Gateway QRIS (GoBiz)
+# XS-PEDIA PAY – Payment Gateway QRIS (GoBiz)
 
-## Menjalankan
-```bash
-npm install
-npm start          # http://localhost:3015
-```
+Halaman:
+- `/`      bayar: isi nominal (min Rp 1) → QRIS → cek otomatis tiap 5 detik + cek manual + batal
+- `/docs`  dokumentasi API (create, status, history, cancel) + tombol coba langsung
+- `/admin` login GoBiz (OTP), lihat access/refresh token, set QRIS statis (password: `ADMIN_PASSWORD`)
 
-- Dashboard: `/`
-- Dokumentasi API: `/docs`
+API: `/api/create`, `/api/status`, `/api/history`, `/api/cancel` (GET/POST). ID transaksi: `XS-PEDIA-6DIGIT`.
 
-## Alur pembayaran
-1. Login merchant dengan OTP WhatsApp (token disimpan di browser dan otomatis di-refresh saat expired).
-2. Scan atau tempel QRIS statis merchant.
-3. Isi nominal (minimal Rp 1), klik **Klik untuk QRIS**.
-4. Sistem mengecek pembayaran tiap 5 detik. Bisa juga dicek manual lewat **Cek Sekarang**.
-5. Order dapat dibatalkan lewat **Batalkan** selama masih `PENDING`.
+## Env
+| Nama | Fungsi |
+|---|---|
+| `ADMIN_PASSWORD` | password /admin (default `xspedia123`, WAJIB diganti) |
+| `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (atau `KV_REST_API_URL/TOKEN`) | penyimpanan permanen di Vercel |
+| `STATIC_QRIS` | QRIS statis (opsional, default sudah terisi) |
+| `QRIS_EXPIRE_MINUTES` | masa berlaku QR (default 15) |
 
-## Endpoint utama (v1)
-| Method | Path | Fungsi |
-|---|---|---|
-| POST | `/api/v1/payments` | Create order + QRIS |
-| GET | `/api/v1/payments` | History order |
-| GET | `/api/v1/payments/:id` | Detail order |
-| GET | `/api/v1/payments/:id/qr.png` | Gambar QRIS |
-| POST | `/api/v1/payments/:id/status` | Cek status pembayaran |
-| POST | `/api/v1/payments/:id/cancel` | Batalkan order |
+## Penting untuk Vercel
+Vercel tidak punya disk permanen. Tanpa Redis, token & transaksi disimpan di /tmp dan bisa hilang.
+Pasang Upstash Redis (Vercel → Storage) supaya token hasil refresh dan riwayat tetap tersimpan.
 
-Endpoint yang mengakses GoBiz memakai header `Authorization: Bearer <access_token>`.
+## Jalankan lokal
+    npm install && npm start   # http://localhost:3015
 
-## Penyimpanan
-Order disimpan di `data/orders.json` (bisa diubah lewat env `ORDERS_FILE`).
-Untuk deploy di Vercel, filesystem bersifat sementara. Ganti `store.js` dengan database untuk produksi.
+Access token diperbarui otomatis memakai refresh token (sebelum habis atau saat GoBiz balas 401).
