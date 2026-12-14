@@ -1,0 +1,9 @@
+// Konfigurasi default. Bisa juga diatur lewat environment variable.
+
+// QRIS statis merchant (dipakai sebagai default saat membuat QRIS).
+// Ganti dengan QRIS statis Anda, atau set env STATIC_QRIS.
+const STATIC_QRIS =
+    process.env.STATIC_QRIS ||
+    '00020101021126610014COM.GO-JEK.WWW01189360091430973426920210G0973426920303UMI51440014ID.CO.QRIS.WWW0215ID10265700401900303UMI5204581653033605802ID5925XS-PEDIA GATEAWAY, Gaming6009TANGERANG61051512362070703A016304F5C6';
+
+module.exports = { STATIC_QRIS };

@@ -1,8 +1,15 @@
 {
   "version": 2,
   "builds": [
-    { "src": "app.js", "use": "@vercel/node", "config": { "includeFiles": ["views/**", "lib/**"] } }
+    {
+      "src": "app.js",
+      "use": "@vercel/node"
+    }
   ],
-  "routes": [{ "src": "/(.*)", "dest": "app.js" }],
-  "crons": [{ "path": "/cron/refresh", "schedule": "0 0 * * *" }]
+  "routes": [
+    {
+      "src": "/(.*)",
+      "dest": "app.js"
+    }
+  ]
 }
