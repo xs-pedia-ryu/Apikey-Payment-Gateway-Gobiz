@@ -1,145 +1,239 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>XS-PEDIA PAY - Docs API</title>
-<meta name="theme-color" content="#ffd23f">
-<%- include('partials/style') %>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>XS-PEDIA GATEAWAY — Dokumentasi API</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: #070b14;
+            background-image:
+                radial-gradient(circle at 12% 8%, rgba(16, 185, 129, 0.14), transparent 35%),
+                radial-gradient(circle at 88% 12%, rgba(56, 189, 248, 0.12), transparent 38%);
+            color: #f8fafc;
+            min-height: 100vh;
+        }
+        code, pre { font-family: 'JetBrains Mono', monospace; }
+        .doc-panel {
+            background: linear-gradient(165deg, rgba(18, 27, 46, 0.92), rgba(10, 16, 30, 0.96));
+            border: 1px solid rgba(148, 163, 184, 0.15);
+            backdrop-filter: blur(14px);
+        }
+        pre {
+            background: #020617;
+            color: #e2e8f0;
+            border: 1px solid rgba(148, 163, 184, 0.15);
+            border-radius: 14px;
+            padding: 14px 16px;
+            overflow-x: auto;
+            font-size: 12px;
+            line-height: 1.6;
+            margin: 0;
+        }
+    </style>
 </head>
-<body>
-<div class="wrap wide">
-  <%- include('partials/nav', { active: 'docs' }) %>
+<body class="antialiased pb-14">
+    <header class="sticky top-0 z-50 bg-slate-950/85 backdrop-blur-xl border-b border-slate-800/80">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <a href="/" class="flex items-center gap-3 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="zap" class="w-4 h-4 text-slate-950 fill-slate-950"></i>
+                </div>
+                <div class="min-w-0">
+                    <span class="font-extrabold text-sm sm:text-base text-white truncate block">XS-PEDIA <span class="text-emerald-400">GATEAWAY</span></span>
+                    <span class="text-[11px] text-slate-400 block truncate">Dokumentasi API Payment Gateway</span>
+                </div>
+            </a>
+            <a href="/" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-xs font-bold text-slate-200 flex items-center gap-1.5 transition shrink-0">
+                <i data-lucide="arrow-left" class="w-3.5 h-3.5 text-emerald-400"></i>
+                <span>Kembali</span>
+            </a>
+        </div>
+    </header>
 
-  <section class="panel y">
-    <span class="tag">DOKUMENTASI</span>
-    <h1 class="title">DOCS API QRIS</h1>
-    <p>Buat QRIS dinamis lewat API, cek status, lihat history, dan batalkan transaksi. Semua respon berformat JSON.</p>
-    <div class="kv"><span>Base URL</span><span class="url" id="base" style="margin:0"></span></div>
-    <div class="kv"><span>Format ID</span><span><code class="i">XS-PEDIA-123456</code> (6 digit acak)</span></div>
-    <div class="kv"><span>Metode</span><span>GET atau POST (JSON / form / query)</span></div>
-    <div class="kv"><span>Masa berlaku QR</span><span>15 menit</span></div>
-    <div class="kv"><span>Nominal</span><span>Rp 1 – Rp 100.000.000 (bilangan bulat)</span></div>
-  </section>
+    <main class="max-w-6xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <aside class="lg:col-span-3 lg:sticky lg:top-24 doc-panel rounded-2xl p-4 space-y-1">
+                <p class="px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Navigasi API</p>
+                <a href="#endpoint-create" class="block px-3 py-2 rounded-xl hover:bg-slate-800/80 text-xs font-bold text-emerald-300 transition">1. Create QRIS</a>
+                <a href="#endpoint-status" class="block px-3 py-2 rounded-xl hover:bg-slate-800/80 text-xs font-bold text-sky-300 transition">2. Status QRIS</a>
+                <a href="#endpoint-history" class="block px-3 py-2 rounded-xl hover:bg-slate-800/80 text-xs font-bold text-amber-300 transition">3. History QRIS</a>
+                <a href="#endpoint-cancel" class="block px-3 py-2 rounded-xl hover:bg-slate-800/80 text-xs font-bold text-rose-300 transition">4. Cancel QRIS</a>
+                <a href="#endpoint-refresh" class="block px-3 py-2 rounded-xl hover:bg-slate-800/80 text-xs font-bold text-slate-300 transition">5. Refresh Token</a>
+            </aside>
 
-  <section class="panel">
-    <span class="tag pink">STATUS</span>
-    <table><tr><th>status</th><th>Arti</th></tr>
-      <tr><td><code class="i">PENDING</code></td><td>Menunggu pembayaran</td></tr>
-      <tr><td><code class="i">PAID</code></td><td>Pembayaran sudah masuk</td></tr>
-      <tr><td><code class="i">EXPIRED</code></td><td>Lewat batas waktu</td></tr>
-      <tr><td><code class="i">CANCELED</code></td><td>Dibatalkan lewat API / web</td></tr>
-    </table>
-    <p class="muted">Polling <code class="i">/api/status</code> tiap 5 detik sampai status bukan PENDING.</p>
-  </section>
+            <div class="lg:col-span-9 space-y-6">
+                <section class="doc-panel rounded-3xl p-6 space-y-3">
+                    <h1 class="text-xl sm:text-2xl font-extrabold text-white">XS-PEDIA Payment Gateway API Docs</h1>
+                    <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                        Semua transaksi QRIS mendukung nominal mulai <strong class="text-emerald-300">1</strong> ke atas, menghasilkan ID <code class="text-emerald-300">XS-PEDIA-6DIGITRANDOM</code>, serta mendukung pengecekan otomatis tiap 5 detik dan manual.
+                    </p>
+                    <div class="bg-slate-950/85 border border-slate-800 rounded-2xl p-3.5 text-xs">
+                        <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block mb-1">Default QRIS String</span>
+                        <code class="text-[11px] text-sky-300 break-all block"><%= defaultStaticQr || "00020101021126610014COM.GO-JEK.WWW01189360091430973426920210G0973426920303UMI51440014ID.CO.QRIS.WWW0215ID10265700401900303UMI5204581653033605802ID5925XS-PEDIA GATEAWAY, Gaming6009TANGERANG61051512362070703A016304F5C6" %></code>
+                    </div>
+                </section>
 
-  <div id="eps"></div>
-
-  <section class="panel">
-    <span class="tag">ERROR</span>
-    <p>Respon gagal selalu berbentuk:</p>
-<pre>{
-  "success": false,
-  "message": "amount wajib bilangan bulat minimal 1"
+                <section id="endpoint-create" class="doc-panel rounded-3xl p-6 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-500/30 text-sky-300 font-mono text-[11px] font-bold">POST</span>
+                            <span class="px-2.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 font-mono text-[11px] font-bold">GET</span>
+                            <code class="text-sm font-bold text-white">/api/qris/create</code>
+                        </div>
+                        <span class="text-[11px] text-slate-400 font-semibold">Create QRIS</span>
+                    </div>
+                    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                        <div class="space-y-1.5">
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Request</p>
+                            <pre>{
+  "amount": 1,
+  "static_qr": "<%= defaultStaticQr || "00020101021126610014COM.GO-JEK.WWW01189360091430973426920210G0973426920303UMI51440014ID.CO.QRIS.WWW0215ID10265700401900303UMI5204581653033605802ID5925XS-PEDIA GATEAWAY, Gaming6009TANGERANG61051512362070703A016304F5C6" %>",
+  "format": "json"
 }</pre>
-    <table><tr><th>HTTP</th><th>Arti</th></tr>
-      <tr><td>400</td><td>Parameter salah / kurang</td></tr>
-      <tr><td>404</td><td>ID transaksi tidak ada</td></tr>
-      <tr><td>409</td><td>Aksi tidak bisa (mis. batal setelah PAID)</td></tr>
-      <tr><td>502</td><td>GoBiz bermasalah saat cek mutasi</td></tr>
-      <tr><td>503</td><td>Gateway belum login / token gagal refresh (buka /admin)</td></tr>
-    </table>
-  </section>
-  <p class="foot">XS-PEDIA GATEWAY ⚡</p>
-</div>
-<div id="toast" class="toast hide"></div>
+                        </div>
+                        <div class="space-y-1.5">
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Response</p>
+                            <pre>{
+  "success": true,
+  "order_id": "XS-PEDIA-739104",
+  "amount": 1,
+  "status": "PENDING",
+  "qr_string": "00020101021226610014COM.GO-JEK.WWW...540115802ID...6304XXXX",
+  "created_at": "2026-12-14T16:25:00.000Z"
+}</pre>
+                        </div>
+                    </div>
+                </section>
 
-<script>
-const BASE = location.origin; document.getElementById('base').textContent = BASE;
-const EX_ID = 'XS-PEDIA-483920';
-const trxObj = (st, extra={}) => ({id:EX_ID, amount:15000, note:'topup game', status:st,
-  qr_string:'00020101021226610014COM.GO-JEK.WWW...6304ABCD', created_at:'2026-12-14T10:00:00.000Z', expires_at:'2026-12-14T10:15:00.000Z', paid_at:null, canceled_at:null, ...extra});
+                <section id="endpoint-status" class="doc-panel rounded-3xl p-6 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-500/30 text-sky-300 font-mono text-[11px] font-bold">POST</span>
+                            <code class="text-sm font-bold text-white">/api/qris/status</code>
+                        </div>
+                        <span class="text-[11px] text-slate-400 font-semibold">Status QRIS</span>
+                    </div>
+                    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                        <div class="space-y-1.5">
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Request</p>
+                            <pre>{
+  "order_id": "XS-PEDIA-739104",
+  "token": "&lt;access_token&gt;",
+  "refresh_token": "&lt;refresh_token&gt;",
+  "amount": 1,
+  "created_at": "2026-12-14T16:25:00.000Z"
+}</pre>
+                        </div>
+                        <div class="space-y-1.5">
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Response</p>
+                            <pre>{
+  "success": true,
+  "order_id": "XS-PEDIA-739104",
+  "status": "PENDING",
+  "amount": 1,
+  "data": null
+}</pre>
+                        </div>
+                    </div>
+                </section>
 
-const EPS = [
- { key:'create', tag:'CREATE', method:'ANY', path:'/api/create', title:'Buat QRIS',
-   desc:'Membuat transaksi baru dan QRIS dinamis sesuai nominal.',
-   params:[['amount','ya','Nominal (integer, min 1)'],['note','tidak','Catatan, maks 100 karakter']],
-   try:[['amount','15000'],['note','topup game']],
-   curl:`curl -X POST ${BASE}/api/create \\\n  -H "Content-Type: application/json" \\\n  -d '{"amount":15000,"note":"topup game"}'`,
-   js:`const r = await fetch("${BASE}/api/create", {\n  method: "POST",\n  headers: {"Content-Type": "application/json"},\n  body: JSON.stringify({ amount: 15000, note: "topup game" })\n});\nconst { data } = await r.json();\n// data.qr_image -> <img src>, data.id -> simpan untuk cek status`,
-   ok:{success:true,message:'QRIS berhasil dibuat',data:{...trxObj('PENDING'),qr_image:'data:image/png;base64,iVBORw0KGgo...',qr_url:`${BASE}/api/qr/${EX_ID}.png`}},
-   err:{success:false,message:'amount wajib bilangan bulat minimal 1'} },
- { key:'status', tag:'STATUS', method:'ANY', path:'/api/status', title:'Cek status',
-   desc:'Mengecek mutasi GoBiz secara real time. Kalau pembayaran ditemukan, status otomatis menjadi PAID.',
-   params:[['id','ya','ID transaksi, contoh XS-PEDIA-483920']],
-   try:[['id',EX_ID]],
-   curl:`curl "${BASE}/api/status?id=${EX_ID}"`,
-   js:`const r = await fetch("${BASE}/api/status?id=${EX_ID}");\nconst { data } = await r.json();\nif (data.status === "PAID") { /* sukses */ }`,
-   ok:{success:true,message:'Pembayaran diterima',data:trxObj('PAID',{paid_at:'2026-12-14T10:03:21.000Z'})},
-   err:{success:false,message:'Transaksi tidak ditemukan'} },
- { key:'history', tag:'HISTORY', method:'ANY', path:'/api/history', title:'Riwayat transaksi',
-   desc:'Daftar transaksi terbaru lebih dulu.',
-   params:[['limit','tidak','Jumlah data 1-100 (default 20)'],['status','tidak','Filter: PENDING / PAID / EXPIRED / CANCELED'],['id','tidak','Filter satu ID']],
-   try:[['limit','10'],['status','']],
-   curl:`curl "${BASE}/api/history?limit=10&status=PAID"`,
-   js:`const r = await fetch("${BASE}/api/history?limit=10");\nconst { data } = await r.json();`,
-   ok:{success:true,message:'OK',total:2,data:[trxObj('PAID',{paid_at:'2026-12-14T10:03:21.000Z'}),trxObj('CANCELED',{id:'XS-PEDIA-102938',amount:500,canceled_at:'2026-12-14T09:40:00.000Z'})]},
-   err:null },
- { key:'cancel', tag:'CANCEL', method:'ANY', path:'/api/cancel', title:'Batalkan transaksi',
-   desc:'Hanya transaksi berstatus PENDING yang bisa dibatalkan.',
-   params:[['id','ya','ID transaksi']],
-   try:[['id',EX_ID]],
-   curl:`curl -X POST ${BASE}/api/cancel \\\n  -H "Content-Type: application/json" \\\n  -d '{"id":"${EX_ID}"}'`,
-   js:`await fetch("${BASE}/api/cancel", {\n  method: "POST",\n  headers: {"Content-Type": "application/json"},\n  body: JSON.stringify({ id: "${EX_ID}" })\n});`,
-   ok:{success:true,message:'Transaksi dibatalkan',data:trxObj('CANCELED',{canceled_at:'2026-12-14T10:05:00.000Z'})},
-   err:{success:false,message:'Transaksi sudah dibayar, tidak bisa dibatalkan'} },
-];
+                <section id="endpoint-history" class="doc-panel rounded-3xl p-6 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-500/30 text-sky-300 font-mono text-[11px] font-bold">POST</span>
+                            <span class="px-2.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 font-mono text-[11px] font-bold">GET</span>
+                            <code class="text-sm font-bold text-white">/api/qris/history</code>
+                        </div>
+                        <span class="text-[11px] text-slate-400 font-semibold">History QRIS</span>
+                    </div>
+                    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                        <div class="space-y-1.5">
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Request</p>
+                            <pre>{
+  "token": "&lt;access_token&gt;",
+  "refresh_token": "&lt;refresh_token&gt;"
+}</pre>
+                        </div>
+                        <div class="space-y-1.5">
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Response</p>
+                            <pre>{
+  "success": true,
+  "total": 1,
+  "orders": [
+    {
+      "order_id": "XS-PEDIA-739104",
+      "amount": 1,
+      "status": "PENDING",
+      "created_at": "2026-12-14T16:25:00.000Z"
+    }
+  ]
+}</pre>
+                        </div>
+                    </div>
+                </section>
 
-const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
-const J = o => esc(JSON.stringify(o,null,2));
-const root = document.getElementById('eps');
+                <section id="endpoint-cancel" class="doc-panel rounded-3xl p-6 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-500/30 text-sky-300 font-mono text-[11px] font-bold">POST</span>
+                            <code class="text-sm font-bold text-white">/api/qris/cancel</code>
+                        </div>
+                        <span class="text-[11px] text-slate-400 font-semibold">Cancel QRIS</span>
+                    </div>
+                    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                        <div class="space-y-1.5">
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Request</p>
+                            <pre>{
+  "order_id": "XS-PEDIA-739104",
+  "reason": "Cancelled by user"
+}</pre>
+                        </div>
+                        <div class="space-y-1.5">
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Response</p>
+                            <pre>{
+  "success": true,
+  "order_id": "XS-PEDIA-739104",
+  "status": "CANCELLED",
+  "cancelled_at": "2026-12-14T16:27:00.000Z"
+}</pre>
+                        </div>
+                    </div>
+                </section>
 
-EPS.forEach((e,i)=>{
-  const s = document.createElement('section'); s.className='panel'; s.id=e.key;
-  s.innerHTML = `
-    <span class="tag ${['','blue','green','pink'][i%4]}">${e.tag}</span>
-    <h2 class="title" style="font-size:2rem">${e.title}</h2>
-    <div><span class="method ${e.method}">${e.method==='ANY'?'GET/POST':e.method}</span><span class="url">${BASE}${e.path}</span></div>
-    <p>${e.desc}</p>
-    <table><tr><th>Parameter</th><th>Wajib</th><th>Keterangan</th></tr>
-      ${e.params.map(p=>`<tr><td><code class="i">${p[0]}</code></td><td>${p[1]}</td><td>${p[2]}</td></tr>`).join('')}</table>
-    <div class="tabs" data-k="${e.key}">
-      <button class="on" data-t="curl">cURL</button><button data-t="js">JavaScript</button>
-    </div>
-    <pre data-code="${e.key}">${esc(e.curl)}</pre>
-    <h3 style="margin:14px 0 2px;font-size:1.4rem">✅ Contoh respon sukses</h3>
-    <pre>${J(e.ok)}</pre>
-    ${e.err?`<h3 style="margin:14px 0 2px;font-size:1.4rem">❌ Contoh respon gagal</h3><pre>${J(e.err)}</pre>`:''}
-    <div class="try">
-      <div class="bangers" style="font-size:1.3rem">COBA LANGSUNG</div>
-      <div class="row">${e.try.map(f=>`<div><label class="l" style="font-size:1rem">${f[0]}</label><input class="inp" style="font-size:1rem;padding:8px" data-f="${f[0]}" value="${f[1]}"></div>`).join('')}</div>
-      <button class="btn sm red" style="margin-top:12px" data-run="${e.key}">▶ JALANKAN</button>
-      <pre class="hide" data-out="${e.key}" style="margin-top:12px"></pre>
-    </div>`;
-  root.appendChild(s);
+                <section id="endpoint-refresh" class="doc-panel rounded-3xl p-6 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-500/30 text-sky-300 font-mono text-[11px] font-bold">POST</span>
+                            <code class="text-sm font-bold text-white">/auth/refresh/token</code>
+                        </div>
+                        <span class="text-[11px] text-slate-400 font-semibold">Refresh Token</span>
+                    </div>
+                    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                        <div class="space-y-1.5">
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Request</p>
+                            <pre>{
+  "refresh_token": "&lt;refresh_token&gt;"
+}</pre>
+                        </div>
+                        <div class="space-y-1.5">
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Response</p>
+                            <pre>{
+  "success": true,
+  "access_token": "&lt;new_access_token&gt;",
+  "refresh_token": "&lt;refresh_token&gt;"
+}</pre>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </main>
 
-  s.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
-    s.querySelectorAll('.tabs button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
-    s.querySelector('[data-code]').textContent = e[b.dataset.t];
-  });
-  s.querySelector('[data-run]').onclick = async ev=>{
-    const btn=ev.target, out=s.querySelector('[data-out]'); const q=new URLSearchParams();
-    s.querySelectorAll('[data-f]').forEach(i=>{ if(i.value.trim()) q.set(i.dataset.f,i.value.trim()) });
-    btn.disabled=true; out.classList.remove('hide'); out.textContent='Menunggu respon...';
-    try{
-      const r = await fetch(e.path+'?'+q.toString(),{method: e.key==='create'||e.key==='cancel'?'POST':'GET'});
-      const j = await r.json();
-      if(j.data && j.data.qr_image) j.data.qr_image = j.data.qr_image.slice(0,40)+'...(dipotong)';
-      out.textContent = 'HTTP '+r.status+'\n'+JSON.stringify(j,null,2);
-    }catch(err){ out.textContent='Error: '+err.message }
-    btn.disabled=false;
-  };
-});
-</script>
+    <script>lucide.createIcons();</script>
 </body>
 </html>
