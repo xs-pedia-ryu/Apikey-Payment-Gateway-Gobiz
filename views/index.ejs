@@ -1,661 +1,177 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>XS-PEDIA Pay | Payment Gateway QRIS</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <style>
-        body { font-family: 'Plus Jakarta Sans', sans-serif; }
-        .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 1.25rem; box-shadow: 0 6px 24px -12px rgba(15,23,42,.12); }
-        .label { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #94a3b8; }
-        .chip { border: 1px solid #e2e8f0; border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 700; color: #475569; background: #fff; }
-        .chip:hover { border-color: #10b981; color: #047857; }
-        .pulse-dot { animation: pulse 1.2s ease-in-out infinite; }
-        @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .25 } }
-        #toast { transition: opacity .25s, transform .25s; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XS-PEDIA PAY - Bayar QRIS</title>
+<meta name="theme-color" content="#ffd23f">
+<%- include('partials/style') %>
 </head>
-<body class="bg-slate-50 text-slate-900 antialiased min-h-screen">
+<body>
+<div class="wrap">
+  <%- include('partials/nav', { active: 'pay' }) %>
 
-    <header class="sticky top-0 z-40 bg-white/90 backdrop-blur border-b border-slate-100">
-        <div class="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
-            <div class="flex items-center gap-2">
-                <div class="w-8 h-8 rounded-lg bg-slate-900 text-emerald-400 flex items-center justify-center font-black text-sm">X</div>
-                <span class="font-extrabold tracking-tight">XS-PEDIA <span class="text-emerald-600">Pay</span></span>
-            </div>
-            <div class="flex items-center gap-4">
-                <span id="conn" class="text-xs font-semibold text-slate-400">Belum login</span>
-                <a href="/docs" class="text-xs font-bold text-slate-600 hover:text-emerald-600">Docs API</a>
-                <button id="btn-logout" onclick="logoutClick()" class="hidden text-xs font-bold text-rose-600 hover:text-rose-700">Keluar</button>
-            </div>
-        </div>
-    </header>
+  <!-- FORM NOMINAL -->
+  <section id="s-form" class="panel y">
+    <span class="tag">PANEL 1</span>
+    <h1 class="title">BAYAR PAKAI QRIS!</h1>
+    <p class="muted">Isi nominal mulai dari Rp 1, klik QRIS, scan, selesai. Status dicek real time.</p>
 
-    <!-- ============ LOGIN ============ -->
-    <main id="view-login" class="max-w-md mx-auto px-4 py-10 hidden">
-        <div class="card p-7">
-            <div class="text-center mb-6">
-                <h1 class="text-2xl font-extrabold">Login Merchant</h1>
-                <p class="text-slate-400 text-sm mt-1">Masuk dengan akun GoBiz Merchant</p>
-            </div>
+    <label class="l" for="amount">NOMINAL</label>
+    <div class="money">
+      <span class="rp">Rp</span>
+      <input id="amount" class="inp" inputmode="numeric" autocomplete="off" placeholder="0" maxlength="12">
+    </div>
+    <div class="chips" id="chips"></div>
 
-            <div id="step-phone" class="space-y-4">
-                <label class="label ml-1">Nomor WhatsApp</label>
-                <div class="flex items-center bg-slate-50 border border-slate-200 rounded-xl focus-within:border-emerald-500 overflow-hidden">
-                    <span class="pl-4 pr-2 text-slate-400 font-bold text-sm">+62</span>
-                    <input id="phone" type="tel" inputmode="numeric" placeholder="83826724514" class="w-full bg-transparent p-3.5 outline-none font-bold text-sm">
-                </div>
-                <button id="btn-otp" onclick="requestOtp()" class="w-full bg-slate-900 text-white py-3.5 rounded-xl font-bold hover:bg-emerald-600 transition">Kirim OTP</button>
-            </div>
+    <label class="l" for="note">CATATAN (opsional)</label>
+    <input id="note" class="inp" style="font-size:1rem" maxlength="100" placeholder="contoh: topup game">
 
-            <div id="step-otp" class="space-y-4 hidden">
-                <p class="text-sm text-slate-500 text-center">Kode dikirim ke <span id="phone-target" class="font-bold text-slate-900"></span></p>
-                <input id="otp" type="text" inputmode="numeric" maxlength="4" placeholder="• • • •" class="w-full text-center text-3xl font-black tracking-[0.6em] text-indigo-600 bg-slate-50 border border-slate-200 rounded-xl py-3 outline-none focus:border-indigo-500">
-                <button id="btn-verify" onclick="verifyOtp()" class="w-full bg-slate-900 text-white py-3.5 rounded-xl font-bold hover:bg-emerald-600 transition">Verifikasi</button>
-                <button onclick="backToPhone()" class="w-full text-xs font-bold text-slate-400 hover:text-slate-700">Ganti nomor</button>
-            </div>
-        </div>
-    </main>
+    <div style="margin-top:20px">
+      <button id="btn-create" class="btn big red">💥 QRIS!</button>
+    </div>
+  </section>
 
-    <!-- ============ APP ============ -->
-    <main id="view-app" class="max-w-5xl mx-auto px-4 py-6 hidden">
-        <div class="grid gap-6 md:grid-cols-5">
+  <!-- HASIL QRIS -->
+  <section id="s-pay" class="panel b hide">
+    <span class="tag blue">SCAN SEKARANG!</span>
+    <div id="pay-body"></div>
+  </section>
 
-            <!-- Kolom kiri: buat & pantau pembayaran -->
-            <section class="md:col-span-3 space-y-6">
-
-                <div id="card-create" class="card p-6">
-                    <div class="flex items-center justify-between mb-4">
-                        <h2 class="font-extrabold text-lg">Buat Pembayaran</h2>
-                        <span class="label">Min. Rp 1</span>
-                    </div>
-
-                    <label class="label ml-1">Nominal</label>
-                    <div class="flex items-center mt-1.5 bg-slate-50 border border-slate-200 rounded-xl focus-within:border-emerald-500 px-4">
-                        <span class="font-bold text-slate-400">Rp</span>
-                        <input id="amount" type="text" inputmode="numeric" placeholder="0" oninput="formatAmountInput(this)" class="w-full bg-transparent p-3.5 outline-none font-extrabold text-xl">
-                    </div>
-
-                    <div class="flex flex-wrap gap-2 mt-3">
-                        <button class="chip" onclick="setAmount(1)">1</button>
-                        <button class="chip" onclick="setAmount(10000)">10.000</button>
-                        <button class="chip" onclick="setAmount(25000)">25.000</button>
-                        <button class="chip" onclick="setAmount(50000)">50.000</button>
-                        <button class="chip" onclick="setAmount(100000)">100.000</button>
-                    </div>
-
-                    <p id="form-error" class="text-xs font-semibold text-rose-600 mt-3 hidden"></p>
-
-                    <button id="btn-create" onclick="createOrder()" class="w-full mt-5 bg-emerald-600 text-white py-3.5 rounded-xl font-bold hover:bg-emerald-700 transition">Klik untuk QRIS</button>
-                </div>
-
-                <div id="card-pay" class="card p-6 hidden">
-                    <div class="flex items-start justify-between gap-3 mb-4">
-                        <div>
-                            <p class="label">Order ID</p>
-                            <p id="pay-id" class="font-mono font-bold text-slate-800"></p>
-                        </div>
-                        <span id="pay-status" class="text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full"></span>
-                    </div>
-
-                    <div class="flex flex-col items-center gap-4">
-                        <div class="bg-white p-3 rounded-2xl border border-slate-100">
-                            <img id="pay-qr" alt="QRIS" class="w-64 h-64 max-w-full">
-                        </div>
-                        <div class="text-center">
-                            <p class="label">Nominal</p>
-                            <p id="pay-amount" class="text-3xl font-black"></p>
-                        </div>
-                    </div>
-
-                    <div class="mt-5 flex items-center justify-between gap-3 rounded-xl bg-slate-50 border border-slate-100 px-4 py-3">
-                        <div class="flex items-center gap-2 text-xs font-bold text-slate-600">
-                            <span id="auto-dot" class="w-2 h-2 rounded-full bg-slate-300"></span>
-                            <span id="auto-text">Cek otomatis nonaktif</span>
-                        </div>
-                        <label class="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
-                            <input id="auto-toggle" type="checkbox" checked onchange="toggleAuto(this.checked)" class="accent-emerald-600 w-4 h-4">
-                            Otomatis 5 detik
-                        </label>
-                    </div>
-
-                    <div class="grid grid-cols-2 gap-3 mt-4">
-                        <button id="btn-check" onclick="checkPayment(true)" class="bg-slate-900 text-white py-3 rounded-xl font-bold hover:bg-emerald-600 transition disabled:opacity-40">Cek Sekarang</button>
-                        <button id="btn-cancel" onclick="cancelOrder()" class="border border-rose-200 text-rose-600 py-3 rounded-xl font-bold hover:bg-rose-50 transition disabled:opacity-40">Batalkan</button>
-                    </div>
-                    <button onclick="newOrder()" class="w-full mt-3 text-xs font-bold text-slate-400 hover:text-slate-700">Buat pembayaran baru</button>
-                </div>
-            </section>
-
-            <!-- Kolom kanan: pengaturan & riwayat -->
-            <aside class="md:col-span-2 space-y-6">
-                <div class="card p-6">
-                    <div class="flex items-center justify-between mb-3">
-                        <h2 class="font-extrabold">QRIS Statis Merchant</h2>
-                    </div>
-                    <div id="drop" class="border-2 border-dashed border-slate-200 rounded-xl p-4 text-center cursor-pointer hover:border-emerald-400 transition">
-                        <p class="text-xs font-bold text-slate-500">Drop gambar QRIS di sini atau klik</p>
-                        <input id="qr-file" type="file" accept="image/*" class="hidden">
-                    </div>
-                    <textarea id="static-qr" oninput="saveStaticQr()" placeholder="000201010212..." class="w-full mt-3 bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] font-mono h-24 outline-none focus:border-emerald-500 resize-none"></textarea>
-                </div>
-
-                <div class="card p-6">
-                    <div class="flex items-center justify-between mb-3">
-                        <h2 class="font-extrabold">Riwayat Order</h2>
-                        <button onclick="loadHistory()" class="text-xs font-bold text-emerald-600 hover:text-emerald-700">Muat ulang</button>
-                    </div>
-                    <div id="history" class="space-y-2 max-h-96 overflow-y-auto no-scrollbar"></div>
-                </div>
-            </aside>
-        </div>
-
-        <!-- Log request & response -->
-        <section class="card mt-6 overflow-hidden">
-            <button onclick="toggleLog()" class="w-full flex items-center justify-between px-6 py-4 text-left">
-                <span class="font-extrabold text-sm">Log Request &amp; Response</span>
-                <span id="log-toggle-text" class="text-xs font-bold text-slate-400">Tampilkan</span>
-            </button>
-            <div id="log-wrap" class="hidden border-t border-slate-100">
-                <div class="flex justify-end px-6 py-2">
-                    <button onclick="clearLogs()" class="text-xs font-bold text-slate-400 hover:text-rose-600">Bersihkan</button>
-                </div>
-                <pre id="log-box" class="bg-slate-950 text-slate-200 text-[11px] font-mono p-5 max-h-96 overflow-auto whitespace-pre-wrap"></pre>
-            </div>
-        </section>
-    </main>
-
-    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-lg opacity-0 pointer-events-none"></div>
+  <p class="foot">XS-PEDIA GATEWAY ⚡ Powered by GoBiz</p>
+</div>
+<div id="toast" class="toast hide"></div>
 
 <script>
-/* ==================== State & konstanta ==================== */
-const LS = {
-    access: 'xs_access_token',
-    refresh: 'xs_refresh_token',
-    staticQr: 'xs_static_qr',
-    currentOrder: 'xs_current_order'
-};
+const $ = id => document.getElementById(id);
+const rp = n => 'Rp ' + Number(n).toLocaleString('id-ID');
+const KEY = 'xs_current_trx';
+let trx = null, tick = null, nextCheck = 0, checking = false, auto = true;
+const POLL = 5000;
 
-const state = {
-    otpToken: null,
-    order: null,
-    checking: false,
-    autoOn: true,
-    timer: null,
-    countdown: 5,
-    refreshing: null,
-    logs: []
-};
-
-const $ = (id) => document.getElementById(id);
-const rupiah = (n) => 'Rp ' + Number(n).toLocaleString('id-ID');
-const digitsOnly = (s) => String(s || '').replace(/\D/g, '');
-
-/* ==================== Util UI ==================== */
-let toastTimer = null;
-function toast(msg) {
-    const t = $('toast');
-    t.textContent = msg;
-    t.style.opacity = '1';
-    t.style.transform = 'translate(-50%, 0)';
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.style.opacity = '0'; }, 2600);
+function toast(t){const el=$('toast');el.textContent=t;el.classList.remove('hide');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.add('hide'),2200)}
+async function api(path, opts){
+  const r = await fetch(path, opts); const j = await r.json().catch(()=>({success:false,message:'Respon tidak valid'}));
+  if(!j.success) throw new Error(j.message||'Gagal'); return j;
 }
 
-function formError(msg) {
-    const el = $('form-error');
-    el.textContent = msg || '';
-    el.classList.toggle('hidden', !msg);
-}
-
-function formatAmountInput(el) {
-    const d = digitsOnly(el.value).replace(/^0+(?=\d)/, '');
-    el.value = d ? Number(d).toLocaleString('id-ID') : '';
-    formError('');
-}
-
-function getAmount() {
-    const n = Number(digitsOnly($('amount').value));
-    return Number.isSafeInteger(n) && n >= 1 ? n : null;
-}
-
-function setAmount(n) {
-    $('amount').value = Number(n).toLocaleString('id-ID');
-    formError('');
-}
-
-function showView(name) {
-    $('view-login').classList.toggle('hidden', name !== 'login');
-    $('view-app').classList.toggle('hidden', name !== 'app');
-    $('btn-logout').classList.toggle('hidden', name !== 'app');
-    const online = name === 'app';
-    $('conn').innerHTML = online
-        ? '<span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 align-middle mr-1"></span><span class="text-emerald-700">Terhubung</span>'
-        : 'Belum login';
-}
-
-/* ==================== Log request & response ==================== */
-function maskSecrets(v) {
-    if (Array.isArray(v)) return v.map(maskSecrets);
-    if (v && typeof v === 'object') {
-        const out = {};
-        for (const k of Object.keys(v)) {
-            out[k] = /token|secret|password|otp$|^otp$/i.test(k) ? '***' : maskSecrets(v[k]);
-        }
-        return out;
-    }
-    return v;
-}
-
-function logEntry(method, url, body, status, resp) {
-    state.logs.push({
-        time: new Date().toLocaleTimeString('id-ID'),
-        method, url, status,
-        request: body ? maskSecrets(body) : null,
-        response: maskSecrets(resp)
-    });
-    if (state.logs.length > 100) state.logs.shift();
-    renderLogs();
-}
-
-function renderLogs() {
-    const lines = state.logs.map(l =>
-        `[${l.time}] ${l.method} ${l.url}  →  ${l.status}\n` +
-        (l.request ? `REQUEST:\n${JSON.stringify(l.request, null, 2)}\n` : '') +
-        `RESPONSE:\n${JSON.stringify(l.response, null, 2)}`
-    ).join('\n\n──────────────────────────────\n\n');
-    $('log-box').textContent = lines || 'Belum ada request.';
-}
-
-function toggleLog() {
-    const hidden = $('log-wrap').classList.toggle('hidden');
-    $('log-toggle-text').textContent = hidden ? 'Tampilkan' : 'Sembunyikan';
-}
-
-function clearLogs() { state.logs = []; renderLogs(); }
-
-/* ==================== HTTP helper ==================== */
-async function api(url, method = 'GET', body = null, auth = false) {
-    const headers = { 'Content-Type': 'application/json' };
-    if (auth) headers.Authorization = 'Bearer ' + (localStorage.getItem(LS.access) || '');
-    let status = 0;
-    let json = null;
-    try {
-        const res = await fetch(url, {
-            method,
-            headers,
-            body: body ? JSON.stringify(body) : undefined
-        });
-        status = res.status;
-        json = await res.json().catch(() => null);
-    } catch (e) {
-        json = { success: false, message: 'Network error: ' + e.message };
-    }
-    logEntry(method, url, body, status, json);
-    return { status, json };
-}
-
-// Panggilan yang butuh token: kalau 401, refresh token otomatis lalu ulangi sekali
-async function authedApi(url, method = 'GET', body = null) {
-    let r = await api(url, method, body, true);
-    if (r.status === 401 && await refreshSession()) {
-        r = await api(url, method, body, true);
-    }
-    return r;
-}
-
-function pickTokens(json) {
-    const src = json?.data?.data || json?.data || json || {};
-    return {
-        access: src.access_token || src.token || src.accessToken,
-        refresh: src.refresh_token || src.refreshToken
-    };
-}
-
-function saveTokens(access, refresh) {
-    if (access) localStorage.setItem(LS.access, access);
-    if (refresh) localStorage.setItem(LS.refresh, refresh);
-}
-
-// Refresh token (single-flight: beberapa request bersamaan hanya memicu satu refresh)
-function refreshSession() {
-    if (!state.refreshing) {
-        state.refreshing = (async () => {
-            const rt = localStorage.getItem(LS.refresh);
-            if (!rt) { logout('Sesi habis, silakan login ulang'); return false; }
-            toast('Access token kadaluarsa, memperbarui token...');
-            const r = await api('/auth/refresh/token', 'POST', { refresh_token: rt });
-            state.refreshing = null;
-            const pair = pickTokens(r.json);
-            if (r.status === 200 && r.json?.success && pair.access) {
-                saveTokens(pair.access, pair.refresh || rt);
-                return true;
-            }
-            logout('Sesi habis, silakan login ulang');
-            return false;
-        })();
-    }
-    return state.refreshing;
-}
-
-/* ==================== Login OTP ==================== */
-async function requestOtp() {
-    const phone = digitsOnly($('phone').value);
-    if (phone.length < 8) return toast('Nomor WhatsApp tidak valid');
-    $('btn-otp').disabled = true;
-    const r = await api('/auth/otp', 'POST', { phone: '+62' + phone });
-    $('btn-otp').disabled = false;
-    const token = r.json?.data?.data?.otp_token;
-    if (r.json?.success && token) {
-        state.otpToken = token;
-        $('phone-target').textContent = '+62' + phone;
-        $('step-phone').classList.add('hidden');
-        $('step-otp').classList.remove('hidden');
-        $('otp').value = '';
-        $('otp').focus();
-    } else {
-        toast(r.json?.error?.message || r.json?.message || 'Gagal mengirim OTP');
-    }
-}
-
-function backToPhone() {
-    $('step-otp').classList.add('hidden');
-    $('step-phone').classList.remove('hidden');
-}
-
-async function verifyOtp() {
-    const otp = digitsOnly($('otp').value);
-    if (otp.length !== 4) return toast('OTP harus 4 digit');
-    $('btn-verify').disabled = true;
-    const r = await api('/auth/verify', 'POST', { otp, otp_token: state.otpToken });
-    $('btn-verify').disabled = false;
-    const pair = pickTokens(r.json);
-    if (r.json?.success && pair.access) {
-        saveTokens(pair.access, pair.refresh);
-        toast('Login berhasil');
-        enterApp();
-    } else {
-        toast(r.json?.error?.message || r.json?.message || 'OTP salah');
-    }
-}
-
-function logout(message) {
-    stopAuto();
-    localStorage.removeItem(LS.access);
-    localStorage.removeItem(LS.refresh);
-    localStorage.removeItem(LS.currentOrder);
-    state.order = null;
-    state.otpToken = null;
-    $('card-pay').classList.add('hidden');
-    backToPhone();
-    showView('login');
-    if (message) toast(message);
-}
-
-function logoutClick() { logout('Anda sudah keluar'); }
-
-/* ==================== Gateway ==================== */
-function enterApp() {
-    showView('app');
-    $('static-qr').value = localStorage.getItem(LS.staticQr) || '';
-    loadHistory();
-    const savedId = localStorage.getItem(LS.currentOrder);
-    if (savedId) openOrder(savedId);
-}
-
-function saveStaticQr() {
-    localStorage.setItem(LS.staticQr, $('static-qr').value.trim());
-}
-
-async function createOrder() {
-    const amount = getAmount();
-    const staticQr = $('static-qr').value.trim();
-    if (amount === null) return formError('Nominal minimal Rp 1 dan berupa angka bulat');
-    if (!staticQr) return formError('Isi atau scan QRIS statis merchant dulu');
-    formError('');
-
-    $('btn-create').disabled = true;
-    $('btn-create').textContent = 'Membuat QRIS...';
-    const r = await authedApi('/api/v1/payments', 'POST', { amount, static_qr: staticQr });
-    $('btn-create').disabled = false;
-    $('btn-create').textContent = 'Klik untuk QRIS';
-
-    if (r.json?.success) {
-        setOrder(r.json.data);
-        startAuto();
-        loadHistory();
-        toast('QRIS dibuat, silakan scan untuk membayar');
-    } else {
-        formError(r.json?.message || 'Gagal membuat QRIS');
-    }
-}
-
-async function openOrder(id) {
-    const r = await api(`/api/v1/payments/${encodeURIComponent(id)}`, 'GET');
-    if (r.json?.success) {
-        setOrder(r.json.data);
-        if (state.order.status === 'PENDING') startAuto();
-    } else {
-        localStorage.removeItem(LS.currentOrder);
-    }
-}
-
-function setOrder(order) {
-    state.order = order;
-    localStorage.setItem(LS.currentOrder, order.order_id);
-    $('card-pay').classList.remove('hidden');
-    $('pay-id').textContent = order.order_id;
-    $('pay-amount').textContent = rupiah(order.amount);
-    if ($('pay-qr').dataset.id !== order.order_id) {
-        $('pay-qr').src = order.qr_image_url;
-        $('pay-qr').dataset.id = order.order_id;
-    }
-    renderStatus();
-    renderCountdown();
-}
-
-function renderStatus() {
-    const o = state.order;
-    if (!o) return;
-    const badge = $('pay-status');
-    const map = {
-        PENDING: ['Menunggu pembayaran', 'bg-amber-50 text-amber-700'],
-        PAID: ['Pembayaran berhasil', 'bg-emerald-50 text-emerald-700'],
-        CANCELLED: ['Dibatalkan', 'bg-rose-50 text-rose-700']
-    };
-    const [label, cls] = map[o.status] || [o.status, 'bg-slate-100 text-slate-600'];
-    badge.textContent = label;
-    badge.className = 'text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full ' + cls;
-
-    const pending = o.status === 'PENDING';
-    $('btn-check').disabled = !pending || state.checking;
-    $('btn-cancel').disabled = !pending;
-    if (!pending) {
-        stopAuto();
-        $('pay-qr').style.opacity = o.status === 'PAID' ? '1' : '.35';
-    } else {
-        $('pay-qr').style.opacity = '1';
-    }
-    renderCountdown();
-}
-
-function renderCountdown() {
-    const pending = state.order?.status === 'PENDING';
-    const dot = $('auto-dot');
-    const text = $('auto-text');
-    if (!pending) {
-        dot.className = 'w-2 h-2 rounded-full bg-slate-300';
-        text.textContent = state.order?.status === 'PAID' ? 'Pembayaran sudah diterima' : 'Order tidak aktif';
-        return;
-    }
-    if (state.checking) {
-        dot.className = 'w-2 h-2 rounded-full bg-indigo-500 pulse-dot';
-        text.textContent = 'Mengecek pembayaran...';
-    } else if (state.autoOn) {
-        dot.className = 'w-2 h-2 rounded-full bg-emerald-500 pulse-dot';
-        text.textContent = `Cek berikutnya dalam ${state.countdown} detik`;
-    } else {
-        dot.className = 'w-2 h-2 rounded-full bg-slate-300';
-        text.textContent = 'Cek otomatis nonaktif';
-    }
-}
-
-function toggleAuto(on) {
-    state.autoOn = on;
-    if (on && state.order?.status === 'PENDING') startAuto();
-    else stopAuto();
-    renderCountdown();
-}
-
-function startAuto() {
-    stopAuto();
-    if (!state.autoOn || state.order?.status !== 'PENDING') { renderCountdown(); return; }
-    state.countdown = 5;
-    renderCountdown();
-    state.timer = setInterval(() => {
-        state.countdown -= 1;
-        if (state.countdown <= 0) {
-            state.countdown = 5;
-            checkPayment(false);
-        }
-        renderCountdown();
-    }, 1000);
-}
-
-function stopAuto() {
-    if (state.timer) clearInterval(state.timer);
-    state.timer = null;
-}
-
-async function checkPayment(manual) {
-    const o = state.order;
-    if (!o || o.status !== 'PENDING' || state.checking) return;
-    if (manual) startAuto(); // reset hitung mundur setelah cek manual
-
-    state.checking = true;
-    renderStatus();
-    renderCountdown();
-
-    const r = await authedApi(`/api/v1/payments/${encodeURIComponent(o.order_id)}/status`, 'POST', {});
-
-    state.checking = false;
-    if (r.json?.success) {
-        setOrder(r.json.data);
-        if (state.order.status === 'PAID') {
-            stopAuto();
-            loadHistory();
-            toast('Pembayaran diterima!');
-        } else if (manual) {
-            toast('Belum ada pembayaran masuk');
-        }
-    } else {
-        if (manual) toast(r.json?.message || 'Gagal mengecek pembayaran');
-        renderStatus();
-    }
-    renderStatus();
-}
-
-async function cancelOrder() {
-    const o = state.order;
-    if (!o || o.status !== 'PENDING') return;
-    if (!confirm(`Batalkan order ${o.order_id}?`)) return;
-    const r = await api(`/api/v1/payments/${encodeURIComponent(o.order_id)}/cancel`, 'POST', {});
-    if (r.json?.success) {
-        stopAuto();
-        setOrder(r.json.data);
-        loadHistory();
-        toast('Order dibatalkan');
-    } else {
-        toast(r.json?.message || 'Gagal membatalkan');
-    }
-}
-
-function newOrder() {
-    stopAuto();
-    state.order = null;
-    localStorage.removeItem(LS.currentOrder);
-    $('card-pay').classList.add('hidden');
-    $('amount').value = '';
-    formError('');
-    $('amount').focus();
-}
-
-/* ==================== Riwayat ==================== */
-async function loadHistory() {
-    const r = await api('/api/v1/payments?limit=20', 'GET');
-    const box = $('history');
-    const orders = r.json?.data?.orders || [];
-    if (!orders.length) {
-        box.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">Belum ada order</p>';
-        return;
-    }
-    const color = { PENDING: 'text-amber-600', PAID: 'text-emerald-600', CANCELLED: 'text-rose-600' };
-    box.innerHTML = orders.map(o => `
-        <button onclick="openOrder('${o.order_id}')" class="w-full text-left flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-100 hover:border-emerald-300 transition">
-            <div class="min-w-0">
-                <p class="font-mono text-xs font-bold truncate">${o.order_id}</p>
-                <p class="text-[11px] text-slate-400">${new Date(o.created_at).toLocaleString('id-ID')}</p>
-            </div>
-            <div class="text-right shrink-0">
-                <p class="font-extrabold text-sm">${rupiah(o.amount)}</p>
-                <p class="text-[10px] font-black uppercase ${color[o.status] || ''}">${o.status}</p>
-            </div>
-        </button>`).join('');
-}
-
-/* ==================== Upload / drop QRIS statis ==================== */
-function decodeQrFile(file) {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-        const img = new Image();
-        img.onload = () => {
-            const canvas = document.createElement('canvas');
-            canvas.width = img.width;
-            canvas.height = img.height;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0);
-            const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
-            const code = jsQR(data.data, data.width, data.height);
-            if (code) {
-                $('static-qr').value = code.data;
-                saveStaticQr();
-                toast('QRIS berhasil dibaca');
-            } else {
-                toast('QRIS tidak terbaca dari gambar ini');
-            }
-        };
-        img.src = ev.target.result;
-    };
-    reader.readAsDataURL(file);
-}
-
-$('drop').addEventListener('click', () => $('qr-file').click());
-$('qr-file').addEventListener('change', (e) => decodeQrFile(e.target.files[0]));
-$('drop').addEventListener('dragover', (e) => { e.preventDefault(); $('drop').classList.add('border-emerald-500'); });
-$('drop').addEventListener('dragleave', () => $('drop').classList.remove('border-emerald-500'));
-$('drop').addEventListener('drop', (e) => {
-    e.preventDefault();
-    $('drop').classList.remove('border-emerald-500');
-    decodeQrFile(e.dataTransfer.files[0]);
+// nominal
+const amt = $('amount');
+amt.addEventListener('input', () => {
+  const d = amt.value.replace(/\D/g,'').replace(/^0+/,'');
+  amt.value = d ? Number(d).toLocaleString('id-ID') : '';
+});
+amt.addEventListener('keydown', e => { if(e.key==='Enter') create(); });
+[1,1000,5000,10000,25000,100000].forEach(v=>{
+  const b=document.createElement('button');b.className='chip';b.type='button';b.textContent=rp(v);
+  b.onclick=()=>{amt.value=v.toLocaleString('id-ID');amt.focus()};$('chips').appendChild(b);
 });
 
-// Enter pada input
-$('phone').addEventListener('keydown', (e) => { if (e.key === 'Enter') requestOtp(); });
-$('otp').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyOtp(); });
-$('otp').addEventListener('input', (e) => { e.target.value = digitsOnly(e.target.value).slice(0, 4); });
+async function create(){
+  const amount = parseInt(amt.value.replace(/\D/g,''),10);
+  if(!amount || amount<1) { toast('Isi nominal minimal Rp 1!'); amt.focus(); return; }
+  const btn=$('btn-create'); btn.disabled=true; btn.innerHTML='<span class="spin"></span> MEMBUAT...';
+  try{
+    const j = await api('/api/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount, note:$('note').value.trim()})});
+    trx = j.data; localStorage.setItem(KEY, trx.id);
+    show();
+  }catch(e){ toast(e.message) }
+  finally{ btn.disabled=false; btn.innerHTML='💥 QRIS!' }
+}
+$('btn-create').onclick = create;
 
-/* ==================== Init ==================== */
-(function init() {
-    renderLogs();
-    if (localStorage.getItem(LS.access)) {
-        enterApp();
-    } else {
-        showView('login');
-    }
+function fmtTime(ms){ if(ms<0)ms=0; const s=Math.ceil(ms/1000); return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
+
+function show(){
+  $('s-form').classList.add('hide'); $('s-pay').classList.remove('hide');
+  render(); startTick(); window.scrollTo({top:0,behavior:'smooth'});
+}
+
+function render(){
+  const t = trx, st = t.status, live = st==='PENDING';
+  let h = '';
+  if(st==='PAID'){
+    h += `<div class="burst"><div class="star"><b>LUNAS!</b><span>POW! BAYAR OK</span></div></div>`;
+  } else if(st==='EXPIRED' || st==='CANCELED'){
+    h += `<div class="bubble">${st==='EXPIRED'?'⏰ Waktu habis! QRIS kedaluwarsa.':'🚫 Transaksi dibatalkan.'}</div>`;
+  } else {
+    h += `<div class="bubble">Scan QRIS ini pakai e-wallet / m-banking apa saja!</div>`;
+  }
+  h += `<div class="amount">${rp(t.amount)}</div>
+    <div style="text-align:center;margin:8px 0"><span class="badge ${st}" id="badge">${st==='PENDING'?'MENUNGGU':st==='PAID'?'LUNAS':st==='EXPIRED'?'KEDALUWARSA':'DIBATALKAN'}</span></div>`;
+  if(st!=='PAID') h += `<div class="qrbox ${live?'':'dead'}"><img alt="QRIS" src="${t.qr_image||('/api/qr/'+t.id+'.png')}"></div>`;
+  h += `<div style="text-align:center;margin:14px 0 4px"><span class="oid" id="oid" title="Salin">${t.id}</span></div>`;
+  if(t.note) h += `<div class="muted" style="text-align:center">“${t.note.replace(/</g,'&lt;')}”</div>`;
+  if(live){
+    h += `<div class="kv"><span>Sisa waktu</span><span class="bangers" style="font-size:1.5rem" id="left">--:--</span></div>
+    <label class="switch" style="margin:10px 0 2px"><input type="checkbox" id="auto" ${auto?'checked':''}> <span>Cek otomatis tiap 5 detik</span></label>
+    <div class="bar"><i id="pbar"></i></div>
+    <div class="muted" id="cstat" style="margin-top:6px">Menunggu pembayaran...</div>
+    <div class="row" style="margin-top:16px">
+      <button class="btn green" id="b-check">🔍 CEK MANUAL</button>
+      <button class="btn red" id="b-cancel">✖ BATAL</button>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="btn white sm" id="b-save">⬇ SIMPAN QR</button></div>`;
+  } else {
+    h += `<div class="kv"><span>Dibayar</span><span>${t.paid_at?new Date(t.paid_at).toLocaleString('id-ID'):'-'}</span></div>
+    <div style="margin-top:16px"><button class="btn yellow big" id="b-new" style="font-size:1.8rem">➕ BUAT BARU</button></div>`;
+  }
+  $('pay-body').innerHTML = h;
+  if($('oid')) $('oid').onclick=()=>{navigator.clipboard?.writeText(t.id);toast('ID disalin!')};
+  if($('auto')) $('auto').onchange=e=>{auto=e.target.checked;nextCheck=Date.now()+POLL;$('cstat').textContent=auto?'Cek otomatis aktif':'Cek otomatis mati, pakai tombol manual'};
+  if($('b-check')) $('b-check').onclick=()=>check(true);
+  if($('b-cancel')) $('b-cancel').onclick=cancel;
+  if($('b-new')) $('b-new').onclick=reset;
+  if($('b-save')) $('b-save').onclick=()=>{const a=document.createElement('a');a.href='/api/qr/'+t.id+'.png';a.download=t.id+'.png';a.click()};
+}
+
+function startTick(){
+  clearInterval(tick); nextCheck = Date.now()+POLL;
+  tick = setInterval(()=>{
+    if(!trx || trx.status!=='PENDING'){ clearInterval(tick); return; }
+    const left = new Date(trx.expires_at).getTime()-Date.now();
+    if($('left')) $('left').textContent = fmtTime(left);
+    if(left<=0){ check(false); return; }
+    const rem = nextCheck-Date.now();
+    if($('pbar')) $('pbar').style.width = auto ? Math.min(100,100-(rem/POLL*100))+'%' : '0%';
+    if(auto && rem<=0) check(false);
+  },250);
+}
+
+async function check(manual){
+  if(checking || !trx) return; checking=true; nextCheck=Date.now()+POLL;
+  const cs=$('cstat'); if(manual&&cs) cs.innerHTML='<span class="spin"></span> Mengecek...';
+  try{
+    const j = await api('/api/status?id='+encodeURIComponent(trx.id));
+    const keep = trx.qr_image; trx = {...j.data, qr_image: keep};
+    if(trx.status!=='PENDING'){ render(); celebrate(); }
+    else if(cs) cs.textContent = 'Belum ada pembayaran • dicek ' + new Date().toLocaleTimeString('id-ID');
+  }catch(e){ if(cs) cs.textContent = '⚠ '+e.message; if(manual) toast(e.message) }
+  finally{ checking=false }
+}
+function celebrate(){ if(trx.status==='PAID'){ toast('💥 Pembayaran diterima!'); navigator.vibrate?.(200) } }
+
+async function cancel(){
+  if(!confirm('Batalkan transaksi ini?')) return;
+  try{
+    const j = await api('/api/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:trx.id})});
+    trx = {...j.data, qr_image: trx.qr_image}; render(); toast('Dibatalkan');
+  }catch(e){ toast(e.message) }
+}
+
+function reset(){
+  localStorage.removeItem(KEY); trx=null; clearInterval(tick);
+  $('s-pay').classList.add('hide'); $('s-form').classList.remove('hide'); amt.value=''; amt.focus();
+}
+
+// lanjutkan transaksi terakhir setelah refresh halaman
+(async()=>{
+  const id = localStorage.getItem(KEY); if(!id) return;
+  try{
+    const j = await api('/api/status?id='+encodeURIComponent(id));
+    trx = j.data;
+    if(trx.status==='PENDING' || trx.status==='PAID'){ show(); } else localStorage.removeItem(KEY);
+  }catch(e){ localStorage.removeItem(KEY) }
 })();
 </script>
 </body>
