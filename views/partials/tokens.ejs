@@ -1,0 +1,199 @@
+<!-- Panel token merchant: tampil di dashboard dan di halaman docs. Token dibaca dari localStorage browser ini. -->
+<section id="tok-panel" class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <h2 class="font-extrabold">Token Merchant</h2>
+        <span id="tok-conn" class="text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-slate-100 text-slate-500">Belum login</span>
+    </div>
+
+    <div id="tok-empty" class="hidden text-sm text-slate-500">
+        Belum ada token di browser ini. <a href="/" class="font-bold text-emerald-600 hover:underline">Login di dashboard</a> untuk menampilkannya di sini.
+    </div>
+
+    <div id="tok-body" class="space-y-4 hidden">
+        <div>
+            <p class="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Access token</p>
+            <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">
+                <code id="tok-access" class="flex-1 min-w-0 truncate text-xs font-mono text-slate-700"></code>
+                <button type="button" id="tok-access-eye" class="text-[11px] font-bold text-slate-500 hover:text-slate-900 shrink-0">Lihat</button>
+                <button type="button" id="tok-access-copy" class="text-[11px] font-bold text-emerald-600 hover:text-emerald-700 shrink-0">Salin</button>
+            </div>
+        </div>
+
+        <div>
+            <p class="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Refresh token</p>
+            <div class="flex items-center gap-2 bg-indigo-50/60 border border-indigo-100 rounded-xl px-3 py-2.5">
+                <code id="tok-refresh" class="flex-1 min-w-0 truncate text-xs font-mono text-indigo-700"></code>
+                <button type="button" id="tok-refresh-eye" class="text-[11px] font-bold text-slate-500 hover:text-slate-900 shrink-0">Lihat</button>
+                <button type="button" id="tok-refresh-copy" class="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 shrink-0">Salin</button>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="flex items-center gap-2 font-semibold text-slate-600">
+                <span id="tok-dot" class="w-2 h-2 rounded-full bg-slate-300"></span>
+                <span id="tok-state">Memeriksa token...</span>
+            </span>
+            <button type="button" id="tok-renew" class="hidden font-bold text-indigo-600 hover:text-indigo-700">Perbarui token</button>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 text-xs">
+            <span id="tok-server" class="font-semibold text-slate-600">Memeriksa server...</span>
+            <button type="button" id="tok-link" class="hidden font-bold text-emerald-600 hover:text-emerald-700">Tautkan ke server</button>
+        </div>
+    </div>
+</section>
+
+<script>
+(function () {
+    var LS = { access: 'xs_access_token', refresh: 'xs_refresh_token' };
+    var el = function (id) { return document.getElementById(id); };
+    var revealed = { access: false, refresh: false };
+    var autoTried = false;
+    window.XS_SERVER_LINKED = undefined;
+
+    function tokens() {
+        return { access: localStorage.getItem(LS.access) || '', refresh: localStorage.getItem(LS.refresh) || '' };
+    }
+
+    function shorten(t) { return t.length > 30 ? t.slice(0, 26) + '…' : t; }
+
+    function paint() {
+        var t = tokens();
+        el('tok-access').textContent = revealed.access ? t.access : shorten(t.access);
+        el('tok-refresh').textContent = revealed.refresh ? t.refresh : shorten(t.refresh || '-');
+        el('tok-access').classList.toggle('truncate', !revealed.access);
+        el('tok-refresh').classList.toggle('truncate', !revealed.refresh);
+        el('tok-access').classList.toggle('break-all', revealed.access);
+        el('tok-refresh').classList.toggle('break-all', revealed.refresh);
+        el('tok-access-eye').textContent = revealed.access ? 'Sembunyi' : 'Lihat';
+        el('tok-refresh-eye').textContent = revealed.refresh ? 'Sembunyi' : 'Lihat';
+    }
+
+    function copyText(text, btn) {
+        if (!text) return;
+        var done = function () {
+            var old = btn.textContent;
+            btn.textContent = 'Tersalin';
+            setTimeout(function () { btn.textContent = old; }, 1400);
+        };
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(done, function () { fallback(text); done(); });
+        } else {
+            fallback(text);
+            done();
+        }
+    }
+
+    function fallback(text) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (e) { /* abaikan */ }
+        document.body.removeChild(ta);
+    }
+
+    function setState(ok, text) {
+        el('tok-dot').className = 'w-2 h-2 rounded-full ' + (ok === true ? 'bg-emerald-500' : ok === false ? 'bg-rose-500' : 'bg-slate-300');
+        el('tok-state').textContent = text;
+        el('tok-renew').classList.toggle('hidden', ok !== false);
+    }
+
+    function setConn(on) {
+        var c = el('tok-conn');
+        c.textContent = on ? 'Connected' : 'Belum login';
+        c.className = 'text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full ' +
+            (on ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500');
+    }
+
+    function paintServer(linked, msg) {
+        el('tok-server').textContent = msg || (linked
+            ? 'Server tertaut: API publik tidak perlu token, server memperbarui token otomatis'
+            : 'Server belum tertaut: API publik belum bisa dipakai');
+        el('tok-link').classList.toggle('hidden', linked === true || !tokens().access && !tokens().refresh);
+    }
+
+    function post(url, body) {
+        return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+            .then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { return { status: r.status, json: j }; }); });
+    }
+
+    function pick(json) {
+        var src = (json && json.data && json.data.data) || (json && json.data) || json || {};
+        return { access: src.access_token || src.token, refresh: src.refresh_token };
+    }
+
+    function link() {
+        var t = tokens();
+        el('tok-link').disabled = true;
+        return post('/auth/link', { access_token: t.access, refresh_token: t.refresh }).then(function (r) {
+            el('tok-link').disabled = false;
+            if (r.json && r.json.success) {
+                window.XS_SERVER_LINKED = true;
+                paintServer(true);
+            } else {
+                window.XS_SERVER_LINKED = false;
+                paintServer(false, (r.json && r.json.message) || 'Gagal menautkan ke server');
+            }
+        });
+    }
+
+    function renew() {
+        var t = tokens();
+        if (!t.refresh) return;
+        el('tok-renew').disabled = true;
+        post('/auth/refresh/token', { refresh_token: t.refresh }).then(function (r) {
+            el('tok-renew').disabled = false;
+            var p = pick(r.json);
+            if (r.status === 200 && p.access) {
+                localStorage.setItem(LS.access, p.access);
+                if (p.refresh) localStorage.setItem(LS.refresh, p.refresh);
+                render();
+                if (window.XS_SERVER_LINKED === true) link();
+            } else {
+                setState(false, 'Refresh token ditolak, login ulang di dashboard');
+            }
+        });
+    }
+
+    function render(opts) {
+        opts = opts || {};
+        var t = tokens();
+        var has = !!(t.access || t.refresh);
+        el('tok-empty').classList.toggle('hidden', has);
+        el('tok-body').classList.toggle('hidden', !has);
+        setConn(has);
+        if (!has) return;
+        paint();
+
+        setState(null, 'Memeriksa token...');
+        post('/api/validate', { token: t.access }).then(function (r) {
+            if (r.status === 200) setState(true, 'Token aktif dan valid');
+            else setState(false, 'Access token kadaluarsa');
+        }).catch(function () { setState(null, 'Tidak bisa memeriksa token'); });
+
+        fetch('/auth/server-status').then(function (r) { return r.json(); }).then(function (j) {
+            var linked = !!(j && j.data && j.data.linked);
+            window.XS_SERVER_LINKED = linked;
+            paintServer(linked);
+            if (!linked && opts.autoLink && !autoTried) {
+                autoTried = true;
+                link();
+            }
+        }).catch(function () { paintServer(false, 'Status server tidak bisa diperiksa'); });
+    }
+
+    el('tok-access-eye').onclick = function () { revealed.access = !revealed.access; paint(); };
+    el('tok-refresh-eye').onclick = function () { revealed.refresh = !revealed.refresh; paint(); };
+    el('tok-access-copy').onclick = function () { copyText(tokens().access, this); };
+    el('tok-refresh-copy').onclick = function () { copyText(tokens().refresh, this); };
+    el('tok-link').onclick = link;
+    el('tok-renew').onclick = renew;
+
+    window.XSTokens = { render: render };
+    // Halaman yang tidak memanggil render sendiri (docs) tampil otomatis
+    if (!window.XS_TOKENS_MANUAL) render();
+})();
+</script>
