@@ -1,3 +1,4 @@
+require('./config');
 const express = require('express');
 const path = require('path');
 const QRCode = require('qrcode');
@@ -122,20 +123,47 @@ const limiter = (req, res, next) => {
 
 // Kalau klien (dashboard) mengirim token tetapi instance server ini belum tertaut
 // (mis. instance Vercel baru), tautkan otomatis di latar belakang.
-const healLink = (req) => {
-    const access = getToken(req);
-    if (!access || session.isLinked()) return;
-    session.link(access, req.get('x-refresh-token') || null).catch(() => {});
+const healLink = async (req) => {
+    try {
+        const access = getToken(req);
+        if (!access || await session.linked()) return;
+        await session.link(access, req.get('x-refresh-token') || null, 'login');
+    } catch (_) { /* abaikan */ }
 };
 
-// Jalankan fn(accessToken, merchantId) memakai token dari klien (kalau ada) atau token server
+// Jalankan fn(accessToken, merchantId). Kalau server sudah tertaut, SELALU pakai token server
+// (selalu segar dan otomatis diperbarui); token dari klien hanya dipakai kalau server belum tertaut.
 async function gobiz(explicitToken, fn) {
+    if (await session.linked()) return session.run(fn);
     if (explicitToken) {
         const user = await sdk.getMe(explicitToken);
         return fn(explicitToken, user.user?.merchant_id);
     }
     return session.run(fn);
 }
+
+// Hanya pemilik dashboard (pemegang token yang dikenal server) yang boleh menghapus riwayat
+const requireOwner = async (req, res, next) => {
+    try {
+        await session.load();
+        const ok = session.isLinked() && session.matches(getToken(req), req.get('x-refresh-token'));
+        if (!ok) throw new HttpError(401, 'UNAUTHORIZED', 'Hanya pemilik dashboard (sudah login) yang boleh melakukan ini');
+        next();
+    } catch (e) {
+        sendErr(res, e);
+    }
+};
+
+// ?status=paid,cancelled (huruf besar/kecil bebas) -> ['PAID','CANCELLED']; kosong -> semua
+const parseStatuses = (v) => {
+    const list = String(v || '').split(',').map(x => x.trim().toUpperCase())
+        .filter(x => ['PENDING', 'PAID', 'CANCELLED', 'EXPIRED'].includes(x));
+    return list.length ? list : null;
+};
+
+const totalFor = (stats, statuses) => statuses
+    ? statuses.reduce((n, st) => n + (stats[st.toLowerCase()] || 0), 0)
+    : stats.total;
 
 // ===================== Rekonsiliasi pembayaran =====================
 
@@ -151,18 +179,20 @@ async function reconcile(list, explicitToken = null) {
     const earliest = pending[0].created_at;
     const journals = await gobiz(explicitToken, (token, merchantId) => sdk.getJournals(token, merchantId, earliest));
     const hitsAsc = [...(journals.hits || [])].reverse(); // paling lama dulu
+    const used = await store.filterUsed(hitsAsc.map(journalKey));
 
     for (const o of pending) {
         const createdMs = Date.parse(o.created_at);
         const endMs = o.expires_at ? Date.parse(o.expires_at) : Infinity;
         const hit = hitsAsc.find(h => {
             const t = Date.parse(h.time);
-            return h.amount === o.amount * 100 && t >= createdMs && t <= endMs && !store.isJournalUsed(journalKey(h));
+            return h.amount === o.amount * 100 && t >= createdMs && t <= endMs && !used.has(journalKey(h));
         });
         if (hit) {
-            store.markPaid(o.order_id, { journal_ref: journalKey(hit), paid_at: hit.time });
+            await store.markPaid(o.order_id, { journal_ref: journalKey(hit), paid_at: hit.time });
+            used.add(journalKey(hit));
         } else if (store.isExpired(o)) {
-            store.markExpired(o.order_id);
+            await store.markExpired(o.order_id);
         }
     }
 }
@@ -182,7 +212,7 @@ async function checkOrder(order, explicitToken = null) {
 let lastSweep = 0;
 async function sweepExpired() {
     if (Date.now() - lastSweep < 2500) return;
-    const due = store.listOrders().filter(o => store.isExpired(o));
+    const due = await store.listExpiredPending();
     if (!due.length) return;
     lastSweep = Date.now();
     try {
@@ -198,13 +228,13 @@ async function cancelFlow(order, explicitToken = null) {
     try {
         current = await checkOrder(order, explicitToken);
     } catch (_) {
-        current = store.getOrder(order.order_id);
+        current = await store.getOrder(order.order_id);
     }
     if (current.status === 'PAID') {
         throw new HttpError(409, 'ORDER_ALREADY_PAID', 'Order sudah dibayar dan tidak bisa dibatalkan');
     }
     if (current.status === 'PENDING') {
-        return store.cancelOrder(current.order_id);
+        return await store.cancelOrder(current.order_id);
     }
     return current; // CANCELLED / EXPIRED: kembalikan apa adanya
 }
@@ -259,10 +289,14 @@ const both = (paths, ...handlers) => {
 app.get('/', (req, res) => res.render('index', { defaultStaticQr: STATIC_QRIS }));
 app.get('/docs', (req, res) => res.render('docs', { baseUrl: baseUrl(req), expireMinutes: ORDER_EXPIRE_MINUTES }));
 
-app.get('/pay/:id', (req, res) => {
-    const order = store.getOrder(req.params.id);
-    if (!order) return res.status(404).send('Order tidak ditemukan');
-    res.render('pay', { id: order.order_id });
+app.get('/pay/:id', async (req, res) => {
+    try {
+        const order = await store.getOrder(req.params.id);
+        if (!order) return res.status(404).send('Order tidak ditemukan');
+        res.render('pay', { id: order.order_id });
+    } catch (e) {
+        res.status(500).send('Terjadi kesalahan: ' + e.message);
+    }
 });
 
 // ===================== Auth (login OTP) =====================
@@ -291,23 +325,75 @@ app.post('/auth/refresh/token', async (req, res) => {
         if (!refreshToken) {
             return res.status(400).json({ success: false, error: 'refresh_token wajib diisi' });
         }
+        // Kalau ini refresh token milik server, perbarui lewat session supaya token baru
+        // tersimpan di MongoDB (refresh token lama bisa langsung hangus di sisi GoBiz).
+        await session.load();
+        if (session.isLinked() && refreshToken === session.s.refresh_token) {
+            await session.refresh('manual');
+            const c = session.credentials();
+            return res.json({ success: true, data: { access_token: c.access_token, refresh_token: c.refresh_token } });
+        }
         const data = await sdk.refreshToken(refreshToken);
         res.json({ success: true, data });
     } catch (e) {
+        if (e instanceof HttpError) return sendErr(res, e);
         res.status(401).json({ success: false, error: e.response?.data || e.message });
     }
 });
 
 // Status tautan token di server (tidak membocorkan token)
-app.get('/auth/server-status', (req, res) => {
-    sendOk(res, session.status(), 'Status tautan server');
+app.get('/auth/server-status', async (req, res) => {
+    try {
+        sendOk(res, await session.status(), 'Status tautan server');
+    } catch (e) {
+        sendErr(res, e);
+    }
 });
 
 // Tautkan token dari dashboard ke server agar API publik tidak perlu token
 app.post('/auth/link', limiter, async (req, res) => {
     try {
-        const status = await session.link(req.body.access_token, req.body.refresh_token);
+        const status = await session.link(req.body.access_token, req.body.refresh_token, 'login');
         sendOk(res, status, 'Token ditautkan ke server');
+    } catch (e) {
+        sendErr(res, e);
+    }
+});
+
+// Sinkronisasi token dashboard dengan server. Dashboard memanggil ini berkala, jadi saat server
+// memperbarui token (otomatis), dashboard langsung mendapat token baru tanpa dimuat ulang.
+// Token hanya dikirim kalau token dari browser dikenal server (pernah dikeluarkan server ini).
+app.post('/auth/sync', limiter, async (req, res) => {
+    try {
+        const { access_token, refresh_token, force } = req.body || {};
+        await session.load();
+        if (!session.isLinked()) throw new HttpError(404, 'NOT_LINKED', 'Server belum tertaut ke akun GoBiz');
+        if (!session.matches(access_token, refresh_token)) {
+            throw new HttpError(401, 'UNKNOWN_TOKEN', 'Token di browser tidak dikenali server');
+        }
+        // force: browser melaporkan access token-nya ditolak. Kalau itu token yang dipegang server, perbarui sekarang.
+        if (force && access_token && access_token === session.s.access_token) {
+            await session.refresh('manual');
+        } else {
+            await session.ensureFresh();
+        }
+        sendOk(res, session.credentials(), 'Token tersinkron');
+    } catch (e) {
+        sendErr(res, e);
+    }
+});
+
+// Dipanggil penjadwal eksternal (Vercel Cron Pro, cron-job.org, UptimeRobot) supaya token tetap
+// diperbarui meski tidak ada yang membuka dashboard. Wajib CRON_SECRET.
+// Vercel Cron mengirim Authorization: Bearer <CRON_SECRET>; pinger lain bisa memakai ?key=<CRON_SECRET>.
+app.get('/cron/refresh', async (req, res) => {
+    try {
+        const secret = process.env.CRON_SECRET;
+        const given = (req.get('authorization') || '').replace(/^Bearer\s+/i, '') || req.query.key;
+        if (!secret || given !== secret) throw new HttpError(401, 'UNAUTHORIZED', 'CRON_SECRET salah atau belum diatur');
+        const result = await session.ensureFresh({ force: req.query.force === '1' });
+        await sweepExpired();
+        sendOk(res, { ...result, ...(await session.status()) }, 'Cek token selesai');
     } catch (e) {
         sendErr(res, e);
     }
@@ -320,9 +406,9 @@ both('/h2h/deposit/create', limiter, async (req, res) => {
     try {
         const src = { ...req.query, ...(req.body || {}) };
         const amount = parseAmount(src.nominal ?? src.amount);
-        const merchantId = session.requireLinked();
+        const merchantId = await session.requireLinked();
         const qris = await sdk.createDynamicQRIS(String(amount), validateStaticQr(STATIC_QRIS));
-        const order = store.createOrder({ amount, merchant_id: merchantId, qris_string: qris.qr_string });
+        const order = await store.createOrder({ amount, merchant_id: merchantId, qris_string: qris.qr_string });
         res.json({ success: true, data: toH2H(order, req) });
     } catch (e) {
         sendErr(res, e);
@@ -334,7 +420,7 @@ both(['/h2h/deposit/status', '/h2h/deposit/status/:id'], async (req, res) => {
     try {
         const id = req.params.id || req.query.id || req.query.trx_id || req.query.reff_id || req.body?.id;
         if (!id) throw new HttpError(400, 'ID_REQUIRED', 'Parameter id wajib diisi');
-        const order = store.getOrder(id);
+        const order = await store.getOrder(id);
         if (!order) throw new HttpError(404, 'ORDER_NOT_FOUND', 'Order tidak ditemukan');
         const fresh = await checkOrder(order);
         res.json({ success: true, data: toH2H(fresh, req) });
@@ -348,17 +434,15 @@ both('/h2h/deposit/history', async (req, res) => {
     try {
         await sweepExpired();
         const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
-        let list = store.listOrders();
-        if (req.query.status) {
-            const want = String(req.query.status).toUpperCase();
-            list = list.filter(o => o.status === want);
-        }
+        const statuses = parseStatuses(req.query.status);
+        const [list, stats] = await Promise.all([store.listOrders({ statuses, limit }), store.stats()]);
         res.json({
             success: true,
             data: {
-                total: list.length,
-                count: Math.min(limit, list.length),
-                orders: list.slice(0, limit).map(o => toH2H(o, req))
+                total: totalFor(stats, statuses),
+                count: list.length,
+                summary: stats,
+                orders: list.map(o => toH2H(o, req))
             }
         });
     } catch (e) {
@@ -371,7 +455,7 @@ both(['/h2h/deposit/cancel', '/h2h/deposit/cancel/:id'], async (req, res) => {
     try {
         const id = req.params.id || req.query.id || req.query.trx_id || req.query.reff_id || req.body?.id;
         if (!id) throw new HttpError(400, 'ID_REQUIRED', 'Parameter id wajib diisi');
-        const order = store.getOrder(id);
+        const order = await store.getOrder(id);
         if (!order) throw new HttpError(404, 'ORDER_NOT_FOUND', 'Order tidak ditemukan');
         const result = await cancelFlow(order);
         res.json({ success: true, data: toH2H(result, req) });
@@ -384,7 +468,7 @@ both(['/h2h/deposit/cancel', '/h2h/deposit/cancel/:id'], async (req, res) => {
 async function sendQr(req, res) {
     try {
         const id = String(req.params.id || '').replace(/\.png$/i, '');
-        const order = store.getOrder(id);
+        const order = await store.getOrder(id);
         if (!order) return sendErr(res, new HttpError(404, 'ORDER_NOT_FOUND', 'Order tidak ditemukan'));
         const buf = await QRCode.toBuffer(order.qris_string, { type: 'png', margin: 2, width: 360 });
         res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' });
@@ -402,22 +486,22 @@ app.get('/api/v1/payments/:id/qr.png', sendQr);
 // CREATE: buat order + QRIS dinamis
 app.post('/api/v1/payments', limiter, async (req, res) => {
     try {
-        healLink(req);
+        await healLink(req);
         const amount = parseAmount(req.body.amount);
         const staticQr = validateStaticQr(req.body.static_qr || STATIC_QRIS);
 
         const explicit = getToken(req);
         let merchantId;
-        if (explicit) {
-            // getMe sekaligus memvalidasi access token
+        if (await session.linked() || !explicit) {
+            merchantId = await session.requireLinked();
+        } else {
+            // Server belum tertaut: pakai token klien (getMe sekaligus memvalidasi access token)
             const user = await sdk.getMe(explicit);
             merchantId = user.user?.merchant_id;
-        } else {
-            merchantId = session.requireLinked();
         }
 
         const qris = await sdk.createDynamicQRIS(String(amount), staticQr);
-        const order = store.createOrder({ amount, merchant_id: merchantId, qris_string: qris.qr_string });
+        const order = await store.createOrder({ amount, merchant_id: merchantId, qris_string: qris.qr_string });
 
         sendOk(res, toPublic(order), 'Order dibuat, silakan scan QRIS untuk membayar', 201);
     } catch (e) {
@@ -430,15 +514,13 @@ app.get('/api/v1/payments', async (req, res) => {
     try {
         await sweepExpired();
         const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
-        let list = store.listOrders();
-        if (req.query.status) {
-            const want = String(req.query.status).toUpperCase();
-            list = list.filter(o => o.status === want);
-        }
+        const statuses = parseStatuses(req.query.status);
+        const [list, stats] = await Promise.all([store.listOrders({ statuses, limit }), store.stats()]);
         sendOk(res, {
-            total: list.length,
-            count: Math.min(limit, list.length),
-            orders: list.slice(0, limit).map(toPublic)
+            total: totalFor(stats, statuses),
+            count: list.length,
+            summary: stats,
+            orders: list.map(toPublic)
         }, 'Riwayat order');
     } catch (e) {
         sendErr(res, e);
@@ -446,17 +528,53 @@ app.get('/api/v1/payments', async (req, res) => {
 });
 
 // DETAIL: ambil data order lokal tanpa mengecek ke GoBiz
-app.get('/api/v1/payments/:id', (req, res) => {
-    const order = store.getOrder(req.params.id);
-    if (!order) return sendErr(res, new HttpError(404, 'ORDER_NOT_FOUND', 'Order tidak ditemukan'));
-    sendOk(res, toPublic(order), 'Detail order');
+app.get('/api/v1/payments/:id', async (req, res) => {
+    try {
+        const order = await store.getOrder(req.params.id);
+        if (!order) throw new HttpError(404, 'ORDER_NOT_FOUND', 'Order tidak ditemukan');
+        sendOk(res, toPublic(order), 'Detail order');
+    } catch (e) {
+        sendErr(res, e);
+    }
+});
+
+// HAPUS RIWAYAT (butuh login dashboard). Order yang masih PENDING tidak ikut terhapus.
+// Body: { "scope": "failed" | "paid" | "finished" }  (default: finished = berhasil + gagal)
+// Catatan: transaksi GoBiz yang sudah pernah dicocokkan tetap diingat, jadi menghapus riwayat
+// tidak membuat pembayaran yang sama bisa dipakai dua kali.
+app.post('/api/v1/payments/clear', requireOwner, async (req, res) => {
+    try {
+        const scope = String(req.body?.scope || 'finished').toLowerCase();
+        if (!store.SCOPES[scope]) {
+            throw new HttpError(400, 'INVALID_SCOPE', 'scope harus failed, paid, atau finished');
+        }
+        const deleted = await store.deleteMany(scope);
+        sendOk(res, { deleted, scope, summary: await store.stats() }, `${deleted} riwayat dihapus`);
+    } catch (e) {
+        sendErr(res, e);
+    }
+});
+
+// HAPUS SATU riwayat (butuh login dashboard)
+app.delete('/api/v1/payments/:id', requireOwner, async (req, res) => {
+    try {
+        const order = await store.getOrder(req.params.id);
+        if (!order) throw new HttpError(404, 'ORDER_NOT_FOUND', 'Order tidak ditemukan');
+        if (order.status === 'PENDING') {
+            throw new HttpError(409, 'ORDER_PENDING', 'Order masih menunggu pembayaran, batalkan dulu sebelum dihapus');
+        }
+        await store.deleteOrder(order.order_id);
+        sendOk(res, { deleted: 1, order_id: order.order_id, summary: await store.stats() }, 'Riwayat dihapus');
+    } catch (e) {
+        sendErr(res, e);
+    }
 });
 
 // STATUS: cek ke GoBiz apakah sudah ada pembayaran untuk order ini
 app.post('/api/v1/payments/:id/status', async (req, res) => {
     try {
-        healLink(req);
-        const order = store.getOrder(req.params.id);
+        await healLink(req);
+        const order = await store.getOrder(req.params.id);
         if (!order) throw new HttpError(404, 'ORDER_NOT_FOUND', 'Order tidak ditemukan');
         const fresh = await checkOrder(order, getToken(req));
         const message = fresh.status === 'PAID' ? 'Pembayaran diterima'
@@ -471,7 +589,7 @@ app.post('/api/v1/payments/:id/status', async (req, res) => {
 // CANCEL: batalkan order yang belum dibayar
 app.post('/api/v1/payments/:id/cancel', async (req, res) => {
     try {
-        const order = store.getOrder(req.params.id);
+        const order = await store.getOrder(req.params.id);
         if (!order) throw new HttpError(404, 'ORDER_NOT_FOUND', 'Order tidak ditemukan');
         const result = await cancelFlow(order, getToken(req));
         sendOk(res, toPublic(result), result.status === 'CANCELLED' ? 'Order dibatalkan' : `Status order: ${result.status}`);
@@ -560,7 +678,13 @@ app.post('/api/validate', async (req, res) => {
 
 const PORT = process.env.PORT || 3015;
 if (!process.env.VERCEL) {
-    app.listen(PORT, () => console.log(`XS-PEDIA Gateway berjalan di port ${PORT}`));
+    app.listen(PORT, () => {
+        console.log(`XS-PEDIA Gateway berjalan di port ${PORT} (database: ${store.mode})`);
+    });
+    // Server yang hidup terus: cek token tiap menit dan perbarui sebelum kadaluarsa
+    const tick = () => session.ensureFresh().catch((e) => console.warn('[session] auto-refresh:', e.message));
+    setTimeout(tick, 3000);
+    setInterval(tick, 60 * 1000).unref();
 }
 
 module.exports = app;

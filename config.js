@@ -1,4 +1,5 @@
-// Konfigurasi default. Bisa juga diatur lewat environment variable.
+// Konfigurasi default. Bisa juga diatur lewat environment variable (atau file .env saat lokal).
+try { require('dotenv').config(); } catch (_) { /* dotenv opsional */ }
 
 // QRIS statis merchant (dipakai sebagai default saat membuat QRIS).
 // Ganti dengan QRIS statis Anda, atau set env STATIC_QRIS.
@@ -17,4 +18,7 @@ const RATE_LIMIT_PER_MIN = process.env.RATE_LIMIT_PER_MIN !== undefined
 // Base URL publik (opsional). Kalau kosong, diambil dari request.
 const BASE_URL = (process.env.BASE_URL || '').replace(/\/+$/, '');
 
-module.exports = { STATIC_QRIS, ORDER_EXPIRE_MINUTES, RATE_LIMIT_PER_MIN, BASE_URL };
+// Perbarui access token otomatis X detik sebelum kadaluarsa (dibaca dari field exp di JWT).
+const TOKEN_REFRESH_MARGIN_SEC = Number(process.env.TOKEN_REFRESH_MARGIN_SEC) || 300;
+
+module.exports = { STATIC_QRIS, ORDER_EXPIRE_MINUTES, RATE_LIMIT_PER_MIN, BASE_URL, TOKEN_REFRESH_MARGIN_SEC };

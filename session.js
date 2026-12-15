@@ -1,14 +1,29 @@
-// Menyimpan access token + refresh token GoBiz di server, supaya pengguna API
-// tidak perlu mengirim token apa pun. Token diperbarui otomatis saat kadaluarsa.
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+// Menyimpan access token + refresh token GoBiz di MongoDB (lewat kv.js) sehingga semua instance
+// server memakai token yang sama dan tidak perlu bolak-balik ke web GoBiz.
+//
+// Pembaruan token berjalan otomatis lewat tiga jalur:
+//  1. Proaktif: sebelum access token kadaluarsa (membaca exp di JWT), dari timer server,
+//     endpoint /cron/refresh, dan polling dashboard.
+//  2. Reaktif: kalau GoBiz membalas 401, refresh sekali lalu request diulang.
+//  3. Dashboard tidak perlu dimuat ulang: ia menyinkronkan token terbaru dari server.
+//
+// Setiap token baru disimpan ke MongoDB dan dikirim ke owner lewat bot Telegram.
 const crypto = require('crypto');
 const { HttpError } = require('./errors');
+const kv = require('./kv');
+const notifier = require('./notifier');
+const { TOKEN_REFRESH_MARGIN_SEC } = require('./config');
 
-const DIR = process.env.VERCEL ? os.tmpdir() : path.join(__dirname, 'data');
-const FILE = process.env.TOKENS_FILE || path.join(DIR, 'tokens.json');
-const sha1 = (s) => crypto.createHash('sha1').update(s).digest('hex');
+const KEY = 'gobiz_session';
+const LOCK = 'gobiz_refresh';
+const CACHE_MS = 2000;           // jeda minimal antar pembacaan ke MongoDB
+const MAX_HASHES = 60;           // jumlah jejak token lama yang diingat (untuk mengenali dashboard yang belum sinkron)
+const ALERT_GAP_MS = 6 * 3600e3; // peringatan "sesi habis" ke Telegram paling sering sekali per 6 jam
+const MANUAL_GAP_MS = 15000;     // refresh paksa dari dashboard dibatasi
+
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const EXPIRED = () => new HttpError(503, 'GOBIZ_SESSION_EXPIRED', 'Sesi GoBiz di server habis, login ulang di dashboard');
 
 // GoBiz membalas { data: { access_token, refresh_token } } atau langsung { access_token, ... }
 function pickTokens(body) {
@@ -19,107 +34,252 @@ function pickTokens(body) {
     };
 }
 
+// Waktu kadaluarsa (epoch ms) dari JWT, null kalau tidak terbaca
+function jwtExp(token) {
+    try {
+        const part = String(token).split('.')[1];
+        const json = JSON.parse(Buffer.from(part.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+        return json.exp ? Number(json.exp) * 1000 : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+const blank = () => ({
+    access_token: null, refresh_token: null, merchant_id: null,
+    updated_at: null, expires_at: null, last_refresh_at: null,
+    refresh_count: 0, version: 0, seed: null, source: null,
+    hashes: [], last_error: null, last_alert_at: 0
+});
+
 class Session {
     constructor(sdk) {
         this.sdk = sdk;
         this.refreshing = null;
-        this.warned = false;
-        this.s = { access_token: null, refresh_token: null, merchant_id: null, updated_at: null, seed: null, source: null };
-        this._load();
+        this.loadedAt = 0;
+        this.s = blank();
     }
 
-    _load() {
-        let file = null;
-        try { file = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (_) { /* belum ada */ }
+    // ---------- penyimpanan ----------
+
+    async load(force = false) {
+        if (!force && Date.now() - this.loadedAt < CACHE_MS) return;
+        let stored = null;
+        try {
+            stored = await kv.get(KEY);
+        } catch (e) {
+            // MongoDB sedang tidak terjangkau: pakai salinan di memori kalau ada
+            if (this.isLinked()) return;
+            throw new HttpError(503, 'DB_UNAVAILABLE', 'Database tidak terjangkau: ' + e.message);
+        }
 
         const envA = process.env.GOBIZ_ACCESS_TOKEN || '';
         const envR = process.env.GOBIZ_REFRESH_TOKEN || '';
-        const seed = (envA || envR) ? sha1(`${envA}|${envR}`) : null;
+        const seed = (envA || envR) ? sha(`${envA}|${envR}`) : null;
 
-        // File dipakai selama env tidak berubah. Kalau env diganti, env yang menang.
-        if (file && (!seed || file.seed === seed)) {
-            Object.assign(this.s, file);
+        if (stored && (!seed || stored.seed === seed)) {
+            this.s = { ...blank(), ...stored };
         } else if (seed) {
+            // Env baru/berubah: env yang menang
+            this.s = { ...blank(), ...(stored || {}) };
             Object.assign(this.s, {
                 access_token: envA || null,
                 refresh_token: envR || null,
-                merchant_id: process.env.GOBIZ_MERCHANT_ID || null,
+                merchant_id: process.env.GOBIZ_MERCHANT_ID || this.s.merchant_id || null,
+                expires_at: envA ? jwtExp(envA) : null,
                 updated_at: new Date().toISOString(),
                 seed,
-                source: 'env'
+                source: 'env',
+                version: (this.s.version || 0) + 1
             });
+            this._remember(envA, envR);
+            await this.save();
+        } else {
+            this.s = blank();
         }
+        this.loadedAt = Date.now();
     }
 
-    _save() {
-        try {
-            fs.mkdirSync(path.dirname(FILE), { recursive: true });
-            fs.writeFileSync(FILE, JSON.stringify(this.s, null, 2));
-        } catch (e) {
-            if (!this.warned) {
-                console.warn('[session] token tidak bisa disimpan ke file, hanya di memori:', e.message);
-                this.warned = true;
-            }
-        }
+    async save() {
+        await kv.set(KEY, this.s);
+        this.loadedAt = Date.now();
     }
 
-    isLinked() {
-        return !!(this.s.access_token || this.s.refresh_token);
+    _remember(access, refresh) {
+        const set = new Set(this.s.hashes || []);
+        if (access) set.add(sha(access));
+        if (refresh) set.add(sha(refresh));
+        this.s.hashes = [...set].slice(-MAX_HASHES);
     }
 
-    // Tidak pernah mengembalikan token
-    status() {
-        return {
-            linked: this.isLinked(),
-            source: this.s.source,
-            updated_at: this.s.updated_at
-        };
-    }
+    // ---------- status ----------
 
-    // Dipakai saat membuat order: cukup memastikan akun sudah tertaut
-    requireLinked() {
+    isLinked() { return !!(this.s.access_token || this.s.refresh_token); }
+
+    async linked() { await this.load(); return this.isLinked(); }
+
+    async requireLinked() {
+        await this.load();
         if (!this.isLinked()) {
             throw new HttpError(503, 'GOBIZ_NOT_LINKED', 'Akun GoBiz belum ditautkan ke server. Login di dashboard terlebih dahulu');
         }
         return this.s.merchant_id;
     }
 
-    async refresh() {
+    // Apakah token dari browser pernah dikeluarkan/dikenal server ini (termasuk yang sudah diganti)
+    matches(access, refresh) {
+        const h = new Set(this.s.hashes || []);
+        return !!((access && (access === this.s.access_token || h.has(sha(access)))) ||
+                  (refresh && (refresh === this.s.refresh_token || h.has(sha(refresh)))));
+    }
+
+    // Tidak mengandung token
+    async status() {
+        await this.load();
+        return {
+            linked: this.isLinked(),
+            source: this.s.source,
+            storage: kv.mode,
+            updated_at: this.s.updated_at,
+            expires_at: this.s.expires_at,
+            last_refresh_at: this.s.last_refresh_at,
+            refresh_count: this.s.refresh_count || 0,
+            last_error: this.s.last_error,
+            telegram: notifier.enabled
+        };
+    }
+
+    // Berisi token: hanya boleh dikirim ke pemilik token (lihat matches())
+    credentials() {
+        return {
+            access_token: this.s.access_token,
+            refresh_token: this.s.refresh_token,
+            merchant_id: this.s.merchant_id,
+            updated_at: this.s.updated_at,
+            expires_at: this.s.expires_at,
+            last_refresh_at: this.s.last_refresh_at,
+            refresh_count: this.s.refresh_count || 0,
+            linked: this.isLinked()
+        };
+    }
+
+    // ---------- refresh ----------
+
+    // Perbarui kalau access token sudah hilang atau hampir kadaluarsa
+    async ensureFresh({ force = false } = {}) {
+        await this.load();
+        if (!this.isLinked()) return { refreshed: false, reason: 'not_linked' };
+        const exp = this.s.expires_at || (this.s.access_token ? jwtExp(this.s.access_token) : null);
+        const due = force || !this.s.access_token || (exp && exp - Date.now() < TOKEN_REFRESH_MARGIN_SEC * 1000);
+        if (!due) return { refreshed: false, reason: 'still_valid' };
+        const v = this.s.version;
+        try {
+            await this.refresh(force ? 'manual' : 'auto');
+            return { refreshed: this.s.version !== v };
+        } catch (e) {
+            return { refreshed: false, error: e.code || e.message };
+        }
+    }
+
+    // Satu refresh pada satu waktu: dalam satu proses (single-flight) dan antar instance (kunci di MongoDB)
+    refresh(reason = 'auto') {
         if (!this.refreshing) {
-            this.refreshing = (async () => {
-                if (!this.s.refresh_token) {
-                    throw new HttpError(503, 'GOBIZ_SESSION_EXPIRED', 'Sesi GoBiz di server habis, login ulang di dashboard');
-                }
-                let pair;
-                try {
-                    pair = pickTokens(await this.sdk.refreshToken(this.s.refresh_token));
-                } catch (e) {
-                    throw new HttpError(503, 'GOBIZ_SESSION_EXPIRED', 'Sesi GoBiz di server habis, login ulang di dashboard');
-                }
-                if (!pair.access) {
-                    throw new HttpError(503, 'GOBIZ_SESSION_EXPIRED', 'Sesi GoBiz di server habis, login ulang di dashboard');
-                }
-                this.s.access_token = pair.access;
-                this.s.refresh_token = pair.refresh || this.s.refresh_token;
-                this.s.updated_at = new Date().toISOString();
-                this._save();
-            })().finally(() => { this.refreshing = null; });
+            this.refreshing = this._refresh(reason).finally(() => { this.refreshing = null; });
         }
         return this.refreshing;
+    }
+
+    async _refresh(reason) {
+        await this.load(true);
+        if (!this.s.refresh_token) throw EXPIRED();
+
+        if (reason === 'manual' && this.s.last_refresh_at &&
+            Date.now() - Date.parse(this.s.last_refresh_at) < MANUAL_GAP_MS) return;
+
+        const versionBefore = this.s.version;
+        const got = await kv.acquireLock(LOCK, 30000);
+        if (!got) {
+            // Instance lain sedang refresh: tunggu hasilnya
+            for (let i = 0; i < 24; i++) {
+                await sleep(500);
+                await this.load(true);
+                if (this.s.version !== versionBefore) return;
+            }
+            throw new HttpError(503, 'REFRESH_BUSY', 'Pembaruan token sedang berjalan, coba lagi sebentar');
+        }
+
+        try {
+            await this.load(true);
+            if (this.s.version !== versionBefore) return; // sudah diperbarui instance lain
+            const oldRefresh = this.s.refresh_token;
+
+            let body;
+            try {
+                body = await this.sdk.refreshToken(oldRefresh);
+            } catch (e) {
+                const st = e.response?.status;
+                if (st && st >= 400 && st < 500) {
+                    await this._markDead(`HTTP ${st}`);
+                    throw EXPIRED();
+                }
+                // Gangguan jaringan/5xx di GoBiz: token belum tentu rusak, jangan dianggap habis
+                throw new HttpError(502, 'UPSTREAM_ERROR', 'Gagal menghubungi GoBiz saat memperbarui token');
+            }
+
+            const pair = pickTokens(body);
+            if (!pair.access) {
+                await this._markDead('respon refresh tanpa access token');
+                throw EXPIRED();
+            }
+
+            Object.assign(this.s, {
+                access_token: pair.access,
+                refresh_token: pair.refresh || oldRefresh,
+                expires_at: jwtExp(pair.access),
+                updated_at: new Date().toISOString(),
+                last_refresh_at: new Date().toISOString(),
+                refresh_count: (this.s.refresh_count || 0) + 1,
+                version: (this.s.version || 0) + 1,
+                last_error: null
+            });
+            this._remember(this.s.access_token, this.s.refresh_token);
+            await this.save();
+
+            await notifier.tokenRefreshed({
+                access: this.s.access_token,
+                refresh: this.s.refresh_token,
+                reason,
+                expiresAt: this.s.expires_at,
+                merchantId: this.s.merchant_id
+            });
+        } finally {
+            await kv.releaseLock(LOCK);
+        }
+    }
+
+    async _markDead(detail) {
+        this.s.last_error = { at: new Date().toISOString(), detail };
+        const alert = Date.now() - (this.s.last_alert_at || 0) > ALERT_GAP_MS;
+        if (alert) this.s.last_alert_at = Date.now();
+        try { await this.save(); } catch (_) { /* abaikan */ }
+        if (alert) await notifier.sessionDead(detail);
     }
 
     async _merchantId() {
         if (this.s.merchant_id) return this.s.merchant_id;
         const user = await this.sdk.getMe(this.s.access_token);
         this.s.merchant_id = user.user?.merchant_id || null;
-        this._save();
+        await this.save();
         return this.s.merchant_id;
     }
 
-    // Jalankan fn(accessToken, merchantId). Kalau 401, refresh sekali lalu ulangi.
+    // ---------- pemakaian ----------
+
+    // Jalankan fn(accessToken, merchantId). Refresh dulu kalau hampir habis; kalau 401, refresh sekali lalu ulangi.
     async run(fn) {
-        this.requireLinked();
-        if (!this.s.access_token) await this.refresh();
+        await this.requireLinked();
+        await this.ensureFresh();
+        if (!this.s.access_token) await this.refresh('expired');
 
         const attempt = async () => fn(this.s.access_token, await this._merchantId());
         try {
@@ -127,22 +287,22 @@ class Session {
         } catch (e) {
             if (e.response?.status !== 401) throw e;
         }
-        await this.refresh();
+        await this.refresh('expired');
         try {
             return await attempt();
         } catch (e) {
-            if (e.response?.status === 401) {
-                throw new HttpError(503, 'GOBIZ_SESSION_EXPIRED', 'Sesi GoBiz di server habis, login ulang di dashboard');
-            }
+            if (e.response?.status === 401) throw EXPIRED();
             throw e;
         }
     }
 
     // Tautkan token ke server. Hanya satu merchant yang boleh tertaut (kecuali ALLOW_MERCHANT_SWITCH=1).
-    async link(accessToken, refreshToken) {
+    async link(accessToken, refreshToken, reason = 'login') {
         if (!accessToken && !refreshToken) {
             throw new HttpError(400, 'TOKEN_REQUIRED', 'access_token atau refresh_token wajib diisi');
         }
+        await this.load(true);
+
         let access = accessToken || null;
         let refresh = refreshToken || null;
         let user = null;
@@ -177,23 +337,33 @@ class Session {
 
         // Kunci merchant: kalau sudah tertaut dengan merchant lain, tolak
         if (this.isLinked() && process.env.ALLOW_MERCHANT_SWITCH !== '1') {
-            let current = this.s.merchant_id;
-            if (!current) {
-                try { current = await this.run(async (_t, mid) => mid); } catch (_) { current = null; }
-            }
+            const current = this.s.merchant_id;
             if (current && current !== merchantId) {
                 throw new HttpError(403, 'MERCHANT_LOCKED', 'Server sudah tertaut ke merchant lain');
             }
         }
 
+        const changed = access !== this.s.access_token;
         Object.assign(this.s, {
             access_token: access,
             refresh_token: refresh,
             merchant_id: merchantId,
+            expires_at: jwtExp(access),
             updated_at: new Date().toISOString(),
-            source: 'dashboard'
+            source: 'dashboard',
+            version: (this.s.version || 0) + 1,
+            last_error: null
         });
-        this._save();
+        this._remember(access, refresh);
+        await this.save();
+
+        if (changed) {
+            await notifier.tokenRefreshed({
+                access, refresh, reason,
+                expiresAt: this.s.expires_at,
+                merchantId
+            });
+        }
         return this.status();
     }
 }
