@@ -120,6 +120,14 @@ const limiter = (req, res, next) => {
     next();
 };
 
+// Kalau klien (dashboard) mengirim token tetapi instance server ini belum tertaut
+// (mis. instance Vercel baru), tautkan otomatis di latar belakang.
+const healLink = (req) => {
+    const access = getToken(req);
+    if (!access || session.isLinked()) return;
+    session.link(access, req.get('x-refresh-token') || null).catch(() => {});
+};
+
 // Jalankan fn(accessToken, merchantId) memakai token dari klien (kalau ada) atau token server
 async function gobiz(explicitToken, fn) {
     if (explicitToken) {
@@ -394,6 +402,7 @@ app.get('/api/v1/payments/:id/qr.png', sendQr);
 // CREATE: buat order + QRIS dinamis
 app.post('/api/v1/payments', limiter, async (req, res) => {
     try {
+        healLink(req);
         const amount = parseAmount(req.body.amount);
         const staticQr = validateStaticQr(req.body.static_qr || STATIC_QRIS);
 
@@ -446,6 +455,7 @@ app.get('/api/v1/payments/:id', (req, res) => {
 // STATUS: cek ke GoBiz apakah sudah ada pembayaran untuk order ini
 app.post('/api/v1/payments/:id/status', async (req, res) => {
     try {
+        healLink(req);
         const order = store.getOrder(req.params.id);
         if (!order) throw new HttpError(404, 'ORDER_NOT_FOUND', 'Order tidak ditemukan');
         const fresh = await checkOrder(order, getToken(req));
