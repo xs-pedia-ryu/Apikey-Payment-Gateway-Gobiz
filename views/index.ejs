@@ -134,6 +134,44 @@
                     </div>
                     <button onclick="newOrder()" class="w-full mt-3 text-xs font-bold text-slate-400 hover:text-slate-700">Buat pembayaran baru</button>
                 </div>
+
+                <!-- Riwayat transaksi (tersimpan di MongoDB) -->
+                <div id="card-history" class="card p-6">
+                    <div class="flex items-center justify-between gap-3 mb-4">
+                        <h2 class="font-extrabold text-lg">Riwayat Transaksi</h2>
+                        <button onclick="loadHistory()" class="text-xs font-bold text-emerald-600 hover:text-emerald-700">Muat ulang</button>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2 mb-4">
+                        <div class="rounded-xl bg-emerald-50 px-3 py-2.5">
+                            <p class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700/70">Berhasil</p>
+                            <p id="st-paid" class="text-lg font-black text-emerald-700">0</p>
+                        </div>
+                        <div class="rounded-xl bg-rose-50 px-3 py-2.5">
+                            <p class="text-[10px] font-extrabold uppercase tracking-wider text-rose-700/70">Gagal</p>
+                            <p id="st-failed" class="text-lg font-black text-rose-700">0</p>
+                        </div>
+                        <div class="rounded-xl bg-slate-50 px-3 py-2.5">
+                            <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Total masuk</p>
+                            <p id="st-amount" class="text-sm font-black text-slate-800 leading-7 truncate">Rp 0</p>
+                        </div>
+                    </div>
+
+                    <div id="hist-filter" class="flex flex-wrap gap-1.5 mb-3">
+                        <button data-f="all" class="chip">Semua</button>
+                        <button data-f="paid" class="chip">Berhasil</button>
+                        <button data-f="failed" class="chip">Gagal</button>
+                        <button data-f="pending" class="chip">Menunggu</button>
+                    </div>
+
+                    <div id="history" class="space-y-2 max-h-96 overflow-y-auto"></div>
+
+                    <div class="grid grid-cols-2 gap-3 mt-4">
+                        <button onclick="clearHistory('failed')" class="border border-slate-200 text-slate-600 py-2.5 rounded-xl text-xs font-bold hover:border-rose-300 hover:text-rose-600 transition">Hapus yang gagal</button>
+                        <button onclick="clearHistory('finished')" class="border border-rose-200 text-rose-600 py-2.5 rounded-xl text-xs font-bold hover:bg-rose-50 transition">Hapus semua selesai</button>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-2">Order yang masih menunggu pembayaran tidak ikut terhapus.</p>
+                </div>
             </section>
 
             <!-- Kolom kanan: pengaturan & riwayat -->
@@ -147,14 +185,6 @@
                         <input id="qr-file" type="file" accept="image/*" class="hidden">
                     </div>
                     <textarea id="static-qr" oninput="saveStaticQr()" placeholder="000201010212..." class="w-full mt-3 bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] font-mono h-24 outline-none focus:border-emerald-500 resize-none"><%= defaultStaticQr %></textarea>
-                </div>
-
-                <div class="card p-6">
-                    <div class="flex items-center justify-between mb-3">
-                        <h2 class="font-extrabold">Riwayat Order</h2>
-                        <button onclick="loadHistory()" class="text-xs font-bold text-emerald-600 hover:text-emerald-700">Muat ulang</button>
-                    </div>
-                    <div id="history" class="space-y-2 max-h-96 overflow-y-auto no-scrollbar"></div>
                 </div>
             </aside>
         </div>
@@ -193,6 +223,7 @@ const state = {
     timer: null,
     countdown: 5,
     refreshing: null,
+    histFilter: 'all',
     logs: []
 };
 
@@ -332,23 +363,35 @@ function saveTokens(access, refresh) {
     if (refresh) localStorage.setItem(LS.refresh, refresh);
 }
 
-// Refresh token (single-flight: beberapa request bersamaan hanya memicu satu refresh)
+// Minta server memperbarui token (single-flight: beberapa request bersamaan hanya memicu satu kali).
+// Server yang memegang refresh token terbaru dan menyimpannya di MongoDB, jadi browser tidak boleh
+// memakai refresh token lamanya sendiri. Tidak perlu muat ulang dashboard.
 function refreshSession() {
     if (!state.refreshing) {
         state.refreshing = (async () => {
-            const rt = localStorage.getItem(LS.refresh);
-            if (!rt) { logout('Sesi habis, silakan login ulang'); return false; }
-            toast('Access token kadaluarsa, memperbarui token...');
-            const r = await api('/auth/refresh/token', 'POST', { refresh_token: rt });
-            state.refreshing = null;
-            const pair = pickTokens(r.json);
-            if (r.status === 200 && r.json?.success && pair.access) {
-                saveTokens(pair.access, pair.refresh || rt);
-                if (window.XSTokens) XSTokens.render();
-                return true;
+            try {
+                toast('Access token kadaluarsa, memperbarui token...');
+                const body = () => ({
+                    access_token: localStorage.getItem(LS.access) || '',
+                    refresh_token: localStorage.getItem(LS.refresh) || ''
+                });
+                let r = await api('/auth/sync', 'POST', { ...body(), force: true });
+                if (r.status === 401 || r.status === 404) {
+                    // Server tidak mengenali token browser: coba tautkan ulang
+                    r = await api('/auth/link', 'POST', body());
+                    if (r.json?.success) r = await api('/auth/sync', 'POST', body());
+                }
+                const d = r.json?.data;
+                if (r.status === 200 && r.json?.success && d?.access_token) {
+                    saveTokens(d.access_token, d.refresh_token);
+                    if (window.XSTokens) XSTokens.render({ autoLink: false });
+                    return true;
+                }
+                logout('Sesi habis, silakan login ulang');
+                return false;
+            } finally {
+                state.refreshing = null;
             }
-            logout('Sesi habis, silakan login ulang');
-            return false;
         })();
     }
     return state.refreshing;
@@ -599,27 +642,114 @@ function newOrder() {
 }
 
 /* ==================== Riwayat ==================== */
+const HIST = {
+    PAID:      { label: 'Berhasil',     icon: '✓', cls: 'bg-emerald-50 text-emerald-700' },
+    CANCELLED: { label: 'Dibatalkan',   icon: '✕', cls: 'bg-rose-50 text-rose-700' },
+    EXPIRED:   { label: 'Kedaluwarsa',  icon: '✕', cls: 'bg-rose-50 text-rose-700' },
+    PENDING:   { label: 'Menunggu',     icon: '…', cls: 'bg-amber-50 text-amber-700' }
+};
+const HIST_QUERY = { all: '', paid: 'paid', failed: 'cancelled,expired', pending: 'pending' };
+
+function paintFilter() {
+    document.querySelectorAll('#hist-filter [data-f]').forEach(b => {
+        const on = b.dataset.f === state.histFilter;
+        b.classList.toggle('!border-emerald-500', on);
+        b.classList.toggle('!text-emerald-700', on);
+        b.classList.toggle('bg-emerald-50', on);
+    });
+}
+
 async function loadHistory() {
-    const r = await api('/api/v1/payments?limit=20', 'GET');
+    paintFilter();
+    const q = new URLSearchParams({ limit: '50' });
+    if (HIST_QUERY[state.histFilter]) q.set('status', HIST_QUERY[state.histFilter]);
+    const r = await api('/api/v1/payments?' + q, 'GET');
     const box = $('history');
-    const orders = r.json?.data?.orders || [];
-    if (!orders.length) {
-        box.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">Belum ada order</p>';
+    const data = r.json?.data;
+    if (!data) {
+        box.innerHTML = '<p class="text-xs text-rose-500 text-center py-6">Riwayat gagal dimuat</p>';
         return;
     }
-    const color = { PENDING: 'text-amber-600', PAID: 'text-emerald-600', CANCELLED: 'text-rose-600', EXPIRED: 'text-slate-500' };
-    box.innerHTML = orders.map(o => `
-        <button onclick="openOrder('${o.order_id}')" class="w-full text-left flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-100 hover:border-emerald-300 transition">
-            <div class="min-w-0">
+    const sum = data.summary || {};
+    $('st-paid').textContent = sum.paid || 0;
+    $('st-failed').textContent = sum.failed || 0;
+    $('st-amount').textContent = rupiah(sum.paid_amount || 0);
+
+    const orders = data.orders || [];
+    if (!orders.length) {
+        box.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">Belum ada transaksi</p>';
+        return;
+    }
+    box.innerHTML = orders.map(o => {
+        const h = HIST[o.status] || { label: o.status, icon: '', cls: 'bg-slate-100 text-slate-600' };
+        const when = o.status === 'PAID' && o.paid_at ? o.paid_at : o.cancelled_at || o.created_at;
+        const del = o.status === 'PENDING' ? '' :
+            `<button data-del="${o.order_id}" title="Hapus" class="shrink-0 w-7 h-7 rounded-lg text-slate-300 hover:text-rose-600 hover:bg-rose-50 font-black">×</button>`;
+        return `
+        <div class="flex items-center gap-2 p-3 rounded-xl border border-slate-100 hover:border-emerald-300 transition">
+            <button data-open="${o.order_id}" class="flex-1 min-w-0 text-left">
                 <p class="font-mono text-xs font-bold truncate">${o.order_id}</p>
-                <p class="text-[11px] text-slate-400">${new Date(o.created_at).toLocaleString('id-ID')}</p>
-            </div>
+                <p class="text-[11px] text-slate-400">${new Date(when).toLocaleString('id-ID')}</p>
+            </button>
             <div class="text-right shrink-0">
                 <p class="font-extrabold text-sm">${rupiah(o.amount)}</p>
-                <p class="text-[10px] font-black uppercase ${color[o.status] || ''}">${o.status}</p>
+                <span class="inline-block mt-0.5 text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${h.cls}">${h.icon} ${h.label}</span>
             </div>
-        </button>`).join('');
+            ${del}
+        </div>`;
+    }).join('');
 }
+
+// Kalau order yang sedang tampil ikut terhapus, bersihkan tampilannya
+async function dropCurrentIfGone() {
+    if (!state.order) return;
+    const r = await api(`/api/v1/payments/${encodeURIComponent(state.order.order_id)}`, 'GET');
+    if (!r.json?.success) {
+        stopAuto();
+        state.order = null;
+        localStorage.removeItem(LS.currentOrder);
+        $('card-pay').classList.add('hidden');
+    }
+}
+
+async function clearHistory(scope) {
+    const text = scope === 'failed'
+        ? 'Hapus semua riwayat yang gagal (dibatalkan / kedaluwarsa)?'
+        : 'Hapus semua riwayat yang sudah selesai (berhasil dan gagal)? Order yang masih menunggu tidak ikut terhapus.';
+    if (!confirm(text)) return;
+    const r = await authedApi('/api/v1/payments/clear', 'POST', { scope });
+    if (r.json?.success) {
+        toast(r.json.message || 'Riwayat dihapus');
+        await dropCurrentIfGone();
+        loadHistory();
+    } else {
+        toast(r.json?.message || 'Gagal menghapus riwayat');
+    }
+}
+
+async function deleteHistory(id) {
+    const r = await authedApi(`/api/v1/payments/${encodeURIComponent(id)}`, 'DELETE');
+    if (r.json?.success) {
+        toast('Riwayat dihapus');
+        await dropCurrentIfGone();
+        loadHistory();
+    } else {
+        toast(r.json?.message || 'Gagal menghapus');
+    }
+}
+
+$('history').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-del]');
+    if (del) return deleteHistory(del.dataset.del);
+    const open = e.target.closest('[data-open]');
+    if (open) openOrder(open.dataset.open);
+});
+$('hist-filter').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-f]');
+    if (!b) return;
+    state.histFilter = b.dataset.f;
+    loadHistory();
+});
 
 /* ==================== Upload / drop QRIS statis ==================== */
 function decodeQrFile(file) {

@@ -77,7 +77,7 @@
                 <p class="text-slate-600 text-sm leading-relaxed">
                     Pengguna API <b>tidak perlu</b> mengirim API key, access token, refresh token, maupun parameter metode.
                     Cukup panggil endpoint dengan <code class="inline">nominal</code> (dan <code class="inline">id</code> untuk status/cancel).
-                    Access token dan refresh token GoBiz disimpan di server dan diperbarui otomatis saat kadaluarsa.
+                    Access token dan refresh token GoBiz disimpan di database (MongoDB) dan diperbarui otomatis sebelum kadaluarsa; setiap token baru dikirim ke owner lewat bot Telegram.
                 </p>
                 <p class="text-slate-500 text-xs leading-relaxed mt-3">
                     Header <code class="inline">X-APIKEY</code> dan parameter <code class="inline">metode</code> dari integrasi lama masih diterima, tetapi diabaikan.
@@ -345,6 +345,11 @@ while (true) {
                 <div class="bg-white border border-slate-200 rounded-xl overflow-hidden text-sm">
                     <table class="w-full">
                         <tbody class="divide-y divide-slate-100">
+                            <tr><td class="p-3 font-mono">MONGODB_URI</td><td class="p-3">Koneksi MongoDB untuk token dan riwayat transaksi (wajib di Vercel)</td></tr>
+                            <tr><td class="p-3 font-mono">TELEGRAM_BOT_TOKEN, TELEGRAM_OWNER_ID</td><td class="p-3">Bot dan chat id owner yang menerima token baru</td></tr>
+                            <tr><td class="p-3 font-mono">CRON_SECRET</td><td class="p-3">Kunci untuk <code class="inline">GET /cron/refresh?key=...</code> (dipanggil penjadwal agar token tetap diperbarui tanpa dashboard dibuka)</td></tr>
+                            <tr><td class="p-3 font-mono">TOKEN_REFRESH_MARGIN_SEC</td><td class="p-3">Perbarui token sekian detik sebelum kadaluarsa, default 300</td></tr>
+                            <tr><td class="p-3 font-mono">SEND_FULL_TOKENS</td><td class="p-3">Isi <code class="inline">0</code> agar token di Telegram disamarkan</td></tr>
                             <tr><td class="p-3 font-mono">STATIC_QRIS</td><td class="p-3">QRIS statis merchant yang dipakai untuk membuat QRIS dinamis</td></tr>
                             <tr><td class="p-3 font-mono">ORDER_EXPIRE_MINUTES</td><td class="p-3">Masa berlaku deposit, default 10</td></tr>
                             <tr><td class="p-3 font-mono">RATE_LIMIT_PER_MIN</td><td class="p-3">Batas create per IP per menit, default 30 (0 untuk mematikan)</td></tr>
@@ -363,7 +368,7 @@ while (true) {
                     <li>Pencocokan pembayaran memakai <b>nominal</b> dan <b>waktu transaksi</b> di antara pembuatan dan batas berlaku deposit. Satu transaksi GoBiz hanya bisa dipakai untuk satu deposit.</li>
                     <li>Dua deposit pending dengan nominal sama dicocokkan berurutan dari yang paling lama. Untuk menghindari tertukar, pakai nominal berbeda atau buat deposit berikutnya setelah yang sebelumnya selesai.</li>
                     <li>Cancel hanya menutup deposit di sistem ini. Jika pelanggan tetap membayar QRIS yang sudah dibatalkan atau kedaluwarsa, dana tetap masuk ke GoBiz dan perlu ditangani manual (refund).</li>
-                    <li>Penyimpanan deposit dan token memakai file. Di Vercel file hanya bertahan selama instance hidup, jadi untuk produksi gunakan database dan isi token lewat environment variable.</li>
+                    <li>Deposit, riwayat, dan token disimpan di MongoDB sehingga aman di Vercel. Riwayat bisa dihapus dari dashboard (<code class="inline">DELETE /api/v1/payments/:id</code> dan <code class="inline">POST /api/v1/payments/clear</code>, wajib login dashboard); deposit yang masih pending tidak ikut terhapus.</li>
                     <li>Endpoint ini publik. Batas request create per IP aktif secara default.</li>
                 </ul>
             </section>
