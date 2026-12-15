@@ -248,6 +248,7 @@ const toPublic = (o) => ({
     amount: o.amount,
     status: o.status,
     qris_string: o.qris_string,
+    source: o.source || 'dashboard',
     qr_image_url: `/api/v1/payments/${o.order_id}/qr.png`,
     created_at: o.created_at,
     expires_at: o.expires_at || null,
@@ -264,6 +265,7 @@ const toH2H = (o, req) => {
         trx_id: o.order_id,
         reff_id: o.reff_id || null,
         provider: 'gobiz',
+        source: o.source || 'dashboard',
         provider_id: o.journal_ref || null,
         nominal: o.amount,
         provider_status: st,
@@ -406,9 +408,10 @@ both('/h2h/deposit/create', limiter, async (req, res) => {
     try {
         const src = { ...req.query, ...(req.body || {}) };
         const amount = parseAmount(src.nominal ?? src.amount);
-        const merchantId = await session.requireLinked();
+        // Cek token dulu; kalau kadaluarsa/ditolak GoBiz, diperbarui otomatis sebelum QRIS dibuat
+        const merchantId = await session.ensureValid();
         const qris = await sdk.createDynamicQRIS(String(amount), validateStaticQr(STATIC_QRIS));
-        const order = await store.createOrder({ amount, merchant_id: merchantId, qris_string: qris.qr_string });
+        const order = await store.createOrder({ amount, merchant_id: merchantId, qris_string: qris.qr_string, source: 'api' });
         res.json({ success: true, data: toH2H(order, req) });
     } catch (e) {
         sendErr(res, e);
@@ -493,7 +496,7 @@ app.post('/api/v1/payments', limiter, async (req, res) => {
         const explicit = getToken(req);
         let merchantId;
         if (await session.linked() || !explicit) {
-            merchantId = await session.requireLinked();
+            merchantId = await session.ensureValid();
         } else {
             // Server belum tertaut: pakai token klien (getMe sekaligus memvalidasi access token)
             const user = await sdk.getMe(explicit);
@@ -501,7 +504,7 @@ app.post('/api/v1/payments', limiter, async (req, res) => {
         }
 
         const qris = await sdk.createDynamicQRIS(String(amount), staticQr);
-        const order = await store.createOrder({ amount, merchant_id: merchantId, qris_string: qris.qr_string });
+        const order = await store.createOrder({ amount, merchant_id: merchantId, qris_string: qris.qr_string, source: 'dashboard' });
 
         sendOk(res, toPublic(order), 'Order dibuat, silakan scan QRIS untuk membayar', 201);
     } catch (e) {
@@ -682,7 +685,10 @@ if (!process.env.VERCEL) {
         console.log(`XS-PEDIA Gateway berjalan di port ${PORT} (database: ${store.mode})`);
     });
     // Server yang hidup terus: cek token tiap menit dan perbarui sebelum kadaluarsa
-    const tick = () => session.ensureFresh().catch((e) => console.warn('[session] auto-refresh:', e.message));
+    const tick = () => {
+        session.ensureFresh().catch((e) => console.warn('[session] auto-refresh:', e.message));
+        sweepExpired().catch(() => {});
+    };
     setTimeout(tick, 3000);
     setInterval(tick, 60 * 1000).unref();
 }

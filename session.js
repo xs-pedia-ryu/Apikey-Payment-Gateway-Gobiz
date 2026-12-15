@@ -20,6 +20,8 @@ const CACHE_MS = 2000;           // jeda minimal antar pembacaan ke MongoDB
 const MAX_HASHES = 60;           // jumlah jejak token lama yang diingat (untuk mengenali dashboard yang belum sinkron)
 const ALERT_GAP_MS = 6 * 3600e3; // peringatan "sesi habis" ke Telegram paling sering sekali per 6 jam
 const MANUAL_GAP_MS = 15000;     // refresh paksa dari dashboard dibatasi
+const VERIFY_TTL_MS = 15000;     // hasil cek token ke GoBiz dipakai ulang selama ini
+const UNLINKED_ALERT_GAP_MS = 3600e3;
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -57,6 +59,8 @@ class Session {
         this.sdk = sdk;
         this.refreshing = null;
         this.loadedAt = 0;
+        this.verified = { at: 0, version: -1 };
+        this.lastUnlinkedAlert = 0;
         this.s = blank();
     }
 
@@ -131,6 +135,54 @@ class Session {
         const h = new Set(this.s.hashes || []);
         return !!((access && (access === this.s.access_token || h.has(sha(access)))) ||
                   (refresh && (refresh === this.s.refresh_token || h.has(sha(refresh)))));
+    }
+
+    // Dipanggil sebelum membuat QRIS lewat API: pastikan access token benar-benar valid.
+    // Cek masa berlaku, lalu tanya GoBiz; kalau ditolak (401) langsung refresh otomatis.
+    // Mengembalikan merchant_id. Hanya gagal kalau memang tidak ada token sama sekali atau sesi sudah mati.
+    async ensureValid() {
+        await this.load();
+        if (!this.isLinked()) {
+            if (Date.now() - this.lastUnlinkedAlert > UNLINKED_ALERT_GAP_MS) {
+                this.lastUnlinkedAlert = Date.now();
+                await notifier.send('⚠️ <b>API dipakai tapi server belum punya token GoBiz.</b>\nLogin OTP di dashboard sekali saja, atau isi GOBIZ_ACCESS_TOKEN dan GOBIZ_REFRESH_TOKEN.');
+            }
+            throw new HttpError(503, 'GOBIZ_NOT_LINKED', 'Akun GoBiz belum ditautkan ke server. Login di dashboard terlebih dahulu');
+        }
+
+        await this.ensureFresh();
+        if (!this.s.access_token) await this.refresh('expired');
+
+        if (this.verified.version === this.s.version && Date.now() - this.verified.at < VERIFY_TTL_MS && this.s.merchant_id) {
+            return this.s.merchant_id;
+        }
+
+        const check = () => this.sdk.getMe(this.s.access_token);
+        let user;
+        try {
+            user = await check();
+        } catch (e) {
+            if (e.response?.status !== 401) {
+                // GoBiz sedang bermasalah (bukan token): lanjut kalau merchant sudah diketahui
+                if (this.s.merchant_id) return this.s.merchant_id;
+                throw new HttpError(502, 'UPSTREAM_ERROR', 'Gagal menghubungi GoBiz');
+            }
+            await this.refresh('expired');
+            try {
+                user = await check();
+            } catch (e2) {
+                if (e2.response?.status === 401) throw EXPIRED();
+                throw e2;
+            }
+        }
+
+        const mid = user?.user?.merchant_id || this.s.merchant_id || null;
+        if (mid !== this.s.merchant_id) {
+            this.s.merchant_id = mid;
+            await this.save();
+        }
+        this.verified = { at: Date.now(), version: this.s.version };
+        return mid;
     }
 
     // Tidak mengandung token

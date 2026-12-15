@@ -25,7 +25,7 @@ function newReffId() {
     return `H2H2-${Date.now()}-${s}`;
 }
 
-function buildOrder({ amount, merchant_id, qris_string }) {
+function buildOrder({ amount, merchant_id, qris_string, source }) {
     const now = Date.now();
     return {
         order_id: newOrderId(),
@@ -33,6 +33,7 @@ function buildOrder({ amount, merchant_id, qris_string }) {
         amount,
         merchant_id: merchant_id || null,
         qris_string,
+        source: source || 'dashboard',  // api | dashboard
         status: 'PENDING',              // PENDING | PAID | CANCELLED | EXPIRED
         created_at: new Date(now).toISOString(),
         expires_at: new Date(now + ORDER_EXPIRE_MINUTES * 60000).toISOString(),
