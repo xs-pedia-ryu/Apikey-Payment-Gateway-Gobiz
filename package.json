@@ -1,6 +1,6 @@
 {
   "name": "xs-pedia-payment-gateway",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "XS-PEDIA Pay: payment gateway QRIS berbasis GoBiz Merchant",
   "main": "app.js",
   "scripts": {
