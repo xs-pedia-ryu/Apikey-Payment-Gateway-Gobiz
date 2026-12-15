@@ -62,6 +62,12 @@
 
     <!-- ============ APP ============ -->
     <main id="view-app" class="max-w-5xl mx-auto px-4 py-6 hidden">
+        <!-- Token merchant (salin access token & refresh token) -->
+        <div class="mb-6">
+            <script>window.XS_TOKENS_MANUAL = true;</script>
+            <%- include('partials/tokens') %>
+        </div>
+
         <div class="grid gap-6 md:grid-cols-5">
 
             <!-- Kolom kiri: buat & pantau pembayaran -->
@@ -281,7 +287,8 @@ function clearLogs() { state.logs = []; renderLogs(); }
 /* ==================== HTTP helper ==================== */
 async function api(url, method = 'GET', body = null, auth = false) {
     const headers = { 'Content-Type': 'application/json' };
-    if (auth) headers.Authorization = 'Bearer ' + (localStorage.getItem(LS.access) || '');
+    // Kalau server sudah tertaut, server memakai token miliknya sendiri
+    if (auth && window.XS_SERVER_LINKED !== true) headers.Authorization = 'Bearer ' + (localStorage.getItem(LS.access) || '');
     let status = 0;
     let json = null;
     try {
@@ -333,6 +340,7 @@ function refreshSession() {
             const pair = pickTokens(r.json);
             if (r.status === 200 && r.json?.success && pair.access) {
                 saveTokens(pair.access, pair.refresh || rt);
+                if (window.XSTokens) XSTokens.render();
                 return true;
             }
             logout('Sesi habis, silakan login ulang');
@@ -401,6 +409,7 @@ function logoutClick() { logout('Anda sudah keluar'); }
 /* ==================== Gateway ==================== */
 function enterApp() {
     showView('app');
+    if (window.XSTokens) XSTokens.render({ autoLink: true });
     $('static-qr').value = localStorage.getItem(LS.staticQr) || DEFAULT_STATIC_QR;
     loadHistory();
     const savedId = localStorage.getItem(LS.currentOrder);
@@ -465,7 +474,8 @@ function renderStatus() {
     const map = {
         PENDING: ['Menunggu pembayaran', 'bg-amber-50 text-amber-700'],
         PAID: ['Pembayaran berhasil', 'bg-emerald-50 text-emerald-700'],
-        CANCELLED: ['Dibatalkan', 'bg-rose-50 text-rose-700']
+        CANCELLED: ['Dibatalkan', 'bg-rose-50 text-rose-700'],
+        EXPIRED: ['Kedaluwarsa', 'bg-slate-100 text-slate-600']
     };
     const [label, cls] = map[o.status] || [o.status, 'bg-slate-100 text-slate-600'];
     badge.textContent = label;
@@ -489,7 +499,7 @@ function renderCountdown() {
     const text = $('auto-text');
     if (!pending) {
         dot.className = 'w-2 h-2 rounded-full bg-slate-300';
-        text.textContent = state.order?.status === 'PAID' ? 'Pembayaran sudah diterima' : 'Order tidak aktif';
+        text.textContent = state.order?.status === 'PAID' ? 'Pembayaran sudah diterima' : state.order?.status === 'EXPIRED' ? 'Order kedaluwarsa' : 'Order tidak aktif';
         return;
     }
     if (state.checking) {
@@ -593,7 +603,7 @@ async function loadHistory() {
         box.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">Belum ada order</p>';
         return;
     }
-    const color = { PENDING: 'text-amber-600', PAID: 'text-emerald-600', CANCELLED: 'text-rose-600' };
+    const color = { PENDING: 'text-amber-600', PAID: 'text-emerald-600', CANCELLED: 'text-rose-600', EXPIRED: 'text-slate-500' };
     box.innerHTML = orders.map(o => `
         <button onclick="openOrder('${o.order_id}')" class="w-full text-left flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-100 hover:border-emerald-300 transition">
             <div class="min-w-0">

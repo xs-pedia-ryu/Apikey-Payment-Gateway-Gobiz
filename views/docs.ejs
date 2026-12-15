@@ -28,23 +28,31 @@
         </div>
     </header>
 
+    <!-- Token merchant paling atas (bisa disalin) -->
+    <div class="max-w-6xl mx-auto px-4 pt-8">
+        <%- include('partials/tokens') %>
+    </div>
+
     <div class="max-w-6xl mx-auto px-4 py-8 grid gap-8 md:grid-cols-[220px_1fr]">
 
         <!-- Navigasi -->
         <nav class="md:sticky md:top-20 md:self-start space-y-1 text-sm">
             <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Daftar isi</p>
             <a href="#intro" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">Pengenalan</a>
-            <a href="#auth" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">Autentikasi</a>
+            <a href="#auth" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">Tanpa API key &amp; token</a>
             <a href="#format" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">Format respon</a>
-            <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-4 mb-2">Endpoint</p>
+            <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-4 mb-2">Endpoint H2H</p>
             <a href="#create" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">1. Create</a>
             <a href="#status" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">2. Status</a>
             <a href="#history" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">3. History</a>
             <a href="#cancel" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">4. Cancel</a>
-            <a href="#detail" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">Detail &amp; gambar QR</a>
+            <a href="#qr" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">Gambar QR &amp; halaman bayar</a>
+            <a href="#values" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">Nilai status</a>
             <a href="#errors" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">Kode error</a>
+            <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-4 mb-2">Pengelola</p>
+            <a href="#setup" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">Menautkan akun GoBiz</a>
             <a href="#notes" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">Catatan penting</a>
-            <a href="#legacy" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">Endpoint lama</a>
+            <a href="#legacy" class="block px-3 py-1.5 rounded-lg hover:bg-white font-semibold">Endpoint lain</a>
         </nav>
 
         <main class="space-y-10 min-w-0">
@@ -53,58 +61,36 @@
             <section id="intro" class="section">
                 <h1 class="text-3xl font-extrabold">Dokumentasi API</h1>
                 <p class="text-slate-600 mt-3 leading-relaxed">
-                    XS-PEDIA Pay adalah payment gateway QRIS berbasis REST API. Setiap pembayaran dibuat sebagai <b>order</b> dengan ID
-                    berformat <code class="inline">XS-PEDIA-XXXXXX</code> (6 digit acak). Order memiliki tiga status:
-                    <code class="inline">PENDING</code> (menunggu pembayaran), <code class="inline">PAID</code> (sudah dibayar),
-                    dan <code class="inline">CANCELLED</code> (dibatalkan).
+                    XS-PEDIA Pay adalah payment gateway QRIS berbasis REST API. Setiap pembayaran dibuat sebagai <b>deposit</b> dengan ID
+                    berformat <code class="inline">XS-PEDIA-XXXXXX</code> (6 digit acak). Deposit yang belum dibayar berlaku
+                    <b><%= expireMinutes %> menit</b>, lalu otomatis menjadi <code class="inline">expired</code>.
                 </p>
                 <div class="mt-4 bg-white border border-slate-200 rounded-xl p-4 text-sm">
                     <p class="font-bold mb-1">Base URL</p>
-                    <code class="inline">https://domain-anda.com</code> (sesuaikan dengan tempat aplikasi di-deploy)
+                    <code class="inline"><%= baseUrl %></code>
                 </div>
             </section>
 
             <!-- Auth -->
             <section id="auth" class="section">
-                <h2 class="text-xl font-extrabold mb-3">Autentikasi</h2>
-                <p class="text-slate-600 text-sm leading-relaxed mb-3">
-                    Endpoint yang mengakses GoBiz (create, status) membutuhkan <b>access token</b> merchant. Kirim lewat header:
+                <h2 class="text-xl font-extrabold mb-3">Tanpa API key &amp; token</h2>
+                <p class="text-slate-600 text-sm leading-relaxed">
+                    Pengguna API <b>tidak perlu</b> mengirim API key, access token, refresh token, maupun parameter metode.
+                    Cukup panggil endpoint dengan <code class="inline">nominal</code> (dan <code class="inline">id</code> untuk status/cancel).
+                    Access token dan refresh token GoBiz disimpan di server dan diperbarui otomatis saat kadaluarsa.
                 </p>
-                <pre>Authorization: Bearer &lt;access_token&gt;</pre>
-                <p class="text-slate-600 text-sm leading-relaxed mt-4 mb-3">
-                    Token diperoleh dari login OTP. Saat access token kadaluarsa, server membalas <code class="inline">401</code>
-                    dengan <code class="inline">code: "TOKEN_EXPIRED"</code>. Lakukan refresh lalu ulangi request:
+                <p class="text-slate-500 text-xs leading-relaxed mt-3">
+                    Header <code class="inline">X-APIKEY</code> dan parameter <code class="inline">metode</code> dari integrasi lama masih diterima, tetapi diabaikan.
                 </p>
-                <div class="flex items-center gap-2 mb-2"><span class="badge post">POST</span><code class="text-sm font-bold">/auth/otp</code></div>
-<pre>// Request
-{ "phone": "+6283826724514" }
-
-// Response
-{ "success": true, "data": { "data": { "otp_token": "..." } }, "phone": "+6283826724514" }</pre>
-
-                <div class="flex items-center gap-2 mt-5 mb-2"><span class="badge post">POST</span><code class="text-sm font-bold">/auth/verify</code></div>
-<pre>// Request
-{ "otp": "1234", "otp_token": "&lt;otp_token dari /auth/otp&gt;" }
-
-// Response
-{ "success": true, "data": { "data": { "access_token": "...", "refresh_token": "..." } } }</pre>
-
-                <div class="flex items-center gap-2 mt-5 mb-2"><span class="badge post">POST</span><code class="text-sm font-bold">/auth/refresh/token</code></div>
-<pre>// Request
-{ "refresh_token": "&lt;refresh_token&gt;" }
-
-// Response
-{ "success": true, "data": { "data": { "access_token": "...", "refresh_token": "..." } } }</pre>
             </section>
 
             <!-- Format -->
             <section id="format" class="section">
                 <h2 class="text-xl font-extrabold mb-3">Format respon</h2>
-                <p class="text-slate-600 text-sm leading-relaxed mb-3">Semua endpoint <code class="inline">/api/v1/*</code> memakai format yang sama:</p>
+                <p class="text-slate-600 text-sm leading-relaxed mb-3">Semua endpoint <code class="inline">/h2h/*</code> memakai format yang sama:</p>
 <pre>// Sukses
 {
   "success": true,
-  "message": "Order dibuat, silakan scan QRIS untuk membayar",
   "data": { ... }
 }
 
@@ -119,91 +105,127 @@
             <!-- 1. CREATE -->
             <section id="create" class="section">
                 <div class="flex items-center gap-3 mb-2">
-                    <span class="badge post">POST</span>
-                    <h2 class="text-xl font-extrabold">1. Create — buat order &amp; QRIS</h2>
+                    <span class="badge get">GET</span>
+                    <h2 class="text-xl font-extrabold">1. Create — buat deposit &amp; QRIS</h2>
                 </div>
-                <code class="inline">/api/v1/payments</code>
+                <code class="inline">/h2h/deposit/create?nominal=25000</code>
                 <p class="text-slate-600 text-sm leading-relaxed mt-3 mb-3">
-                    Membuat QRIS dinamis dari QRIS statis merchant dengan nominal yang diminta. Nominal minimal <b>Rp 1</b>,
-                    berupa bilangan bulat, dan tidak ada batas atas. Membutuhkan header Authorization.
+                    Membuat QRIS dinamis dari QRIS statis merchant. Nominal minimal <b>Rp 1</b>, bilangan bulat, tanpa batas atas.
+                    <code class="inline">POST</code> dengan body JSON <code class="inline">{ "nominal": 25000 }</code> juga diterima.
                 </p>
 
-                <h3 class="font-bold text-sm mt-4 mb-2">Parameter body</h3>
+                <h3 class="font-bold text-sm mt-4 mb-2">Parameter</h3>
                 <div class="bg-white border border-slate-200 rounded-xl overflow-hidden text-sm">
                     <table class="w-full">
                         <thead class="bg-slate-50 text-left text-xs text-slate-500"><tr><th class="p-3">Field</th><th class="p-3">Tipe</th><th class="p-3">Wajib</th><th class="p-3">Keterangan</th></tr></thead>
                         <tbody class="divide-y divide-slate-100">
-                            <tr><td class="p-3 font-mono">amount</td><td class="p-3">integer</td><td class="p-3">Ya</td><td class="p-3">Nominal dalam rupiah, minimal 1</td></tr>
-                            <tr><td class="p-3 font-mono">static_qr</td><td class="p-3">string</td><td class="p-3">Ya</td><td class="p-3">String QRIS statis merchant (diawali <code class="inline">000201</code>)</td></tr>
+                            <tr><td class="p-3 font-mono">nominal</td><td class="p-3">integer</td><td class="p-3">Ya</td><td class="p-3">Nominal dalam rupiah, minimal 1</td></tr>
                         </tbody>
                     </table>
                 </div>
 
-                <h3 class="font-bold text-sm mt-5 mb-2">Contoh request</h3>
-<pre>curl -X POST https://domain-anda.com/api/v1/payments \
-  -H "Authorization: Bearer &lt;access_token&gt;" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "amount": 1,
-    "static_qr": "00020101021126..."
-  }'</pre>
+                <h3 class="font-bold text-sm mt-5 mb-2">Contoh request (JavaScript)</h3>
+<pre>const params = new URLSearchParams({
+  nominal: '25000'
+});
 
-                <h3 class="font-bold text-sm mt-5 mb-2">Contoh response (201 Created)</h3>
+const response = await fetch(`<%= baseUrl %>/h2h/deposit/create?${params}`);
+
+const data = await response.json();
+console.log(data);</pre>
+
+                <h3 class="font-bold text-sm mt-5 mb-2">Contoh request (cURL)</h3>
+<pre>curl "<%= baseUrl %>/h2h/deposit/create?nominal=25000"</pre>
+
+                <h3 class="font-bold text-sm mt-5 mb-2">Contoh response (200)</h3>
 <pre>{
   "success": true,
-  "message": "Order dibuat, silakan scan QRIS untuk membayar",
   "data": {
-    "order_id": "XS-PEDIA-482913",
-    "amount": 1,
-    "status": "PENDING",
-    "qris_string": "00020101021226...",
-    "qr_image_url": "/api/v1/payments/XS-PEDIA-482913/qr.png",
-    "created_at": "2026-12-14T08:15:30.000Z",
+    "id": "XS-PEDIA-482913",
+    "trx_id": "XS-PEDIA-482913",
+    "reff_id": "H2H2-1765075320000-K3X9A",
+    "provider": "gobiz",
+    "provider_id": null,
+    "nominal": 25000,
+    "provider_status": "pending",
+    "status": "pending",
+    "qr_image": "<%= baseUrl %>/qr/XS-PEDIA-482913",
+    "qr_string": "00020101021226610016ID.CO.SHOPEE.WWW0118936009180020998805...6304E606",
+    "qris_string": "00020101021226610016ID.CO.SHOPEE.WWW0118936009180020998805...6304E606",
+    "pay_url": "<%= baseUrl %>/pay/XS-PEDIA-482913",
+    "expires_at": "2026-12-15T08:10:00.000Z",
+    "created_at": "2026-12-15T08:00:00.000Z",
     "paid_at": null,
     "cancelled_at": null
   }
 }</pre>
+
+                <div class="mt-4 bg-white border border-slate-200 rounded-xl overflow-hidden text-sm">
+                    <table class="w-full">
+                        <thead class="bg-slate-50 text-left text-xs text-slate-500"><tr><th class="p-3">Field</th><th class="p-3">Keterangan</th></tr></thead>
+                        <tbody class="divide-y divide-slate-100">
+                            <tr><td class="p-3 font-mono">id / trx_id</td><td class="p-3">ID deposit, dipakai untuk status dan cancel</td></tr>
+                            <tr><td class="p-3 font-mono">reff_id</td><td class="p-3">ID referensi unik (<code class="inline">H2H2-&lt;epoch ms&gt;-&lt;5 karakter&gt;</code>). Bisa dipakai menggantikan <code class="inline">id</code></td></tr>
+                            <tr><td class="p-3 font-mono">provider / provider_id</td><td class="p-3"><code class="inline">gobiz</code>. <code class="inline">provider_id</code> berisi referensi transaksi GoBiz setelah dibayar, sebelumnya <code class="inline">null</code></td></tr>
+                            <tr><td class="p-3 font-mono">nominal</td><td class="p-3">Nominal dalam rupiah</td></tr>
+                            <tr><td class="p-3 font-mono">status / provider_status</td><td class="p-3">Lihat <a href="#values" class="text-emerald-600 font-bold">nilai status</a></td></tr>
+                            <tr><td class="p-3 font-mono">qr_image</td><td class="p-3">URL gambar PNG QRIS</td></tr>
+                            <tr><td class="p-3 font-mono">qr_string / qris_string</td><td class="p-3">Isi QRIS (sama), bisa dirender sendiri menjadi QR</td></tr>
+                            <tr><td class="p-3 font-mono">pay_url</td><td class="p-3">Halaman bayar siap pakai yang otomatis memperbarui status</td></tr>
+                            <tr><td class="p-3 font-mono">expires_at</td><td class="p-3">Batas waktu pembayaran (ISO 8601, UTC)</td></tr>
+                            <tr><td class="p-3 font-mono">created_at / paid_at / cancelled_at</td><td class="p-3">Waktu kejadian, <code class="inline">null</code> jika belum terjadi</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h3 class="font-bold text-sm mt-6 mb-2">Coba langsung</h3>
+                <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                    <div class="flex gap-2">
+                        <input id="try-nominal" type="number" min="1" value="1" class="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-emerald-500">
+                        <button id="try-create" class="bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-emerald-700">Create</button>
+                        <button id="try-status" disabled class="bg-slate-900 text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-slate-700 disabled:opacity-40">Status</button>
+                    </div>
+                    <pre id="try-out" class="max-h-72">Hasil request tampil di sini.</pre>
+                </div>
             </section>
 
             <!-- 2. STATUS -->
             <section id="status" class="section">
                 <div class="flex items-center gap-3 mb-2">
-                    <span class="badge post">POST</span>
+                    <span class="badge get">GET</span>
                     <h2 class="text-xl font-extrabold">2. Status — cek pembayaran</h2>
                 </div>
-                <code class="inline">/api/v1/payments/{order_id}/status</code>
+                <code class="inline">/h2h/deposit/status?id=XS-PEDIA-482913</code>
                 <p class="text-slate-600 text-sm leading-relaxed mt-3 mb-3">
-                    Mengecek ke GoBiz apakah sudah ada transaksi masuk dengan nominal yang sama dan waktu setelah order dibuat.
-                    Jika ditemukan, status berubah menjadi <code class="inline">PAID</code> dan tidak akan dicek ulang.
-                    Order yang sudah <code class="inline">CANCELLED</code> atau <code class="inline">PAID</code> dikembalikan apa adanya tanpa pengecekan ke GoBiz.
-                    Disarankan memanggil endpoint ini setiap 5 detik sampai status bukan <code class="inline">PENDING</code>.
+                    Mengecek ke GoBiz apakah sudah ada transaksi masuk dengan nominal yang sama dan waktu di antara
+                    <code class="inline">created_at</code> dan <code class="inline">expires_at</code>. Jika ditemukan, status menjadi
+                    <code class="inline">paid</code>. Bentuk <code class="inline">/h2h/deposit/status/XS-PEDIA-482913</code> dan parameter
+                    <code class="inline">reff_id</code> juga diterima. Disarankan memanggil setiap 5 detik sampai status bukan <code class="inline">pending</code>
+                    (jeda antar pengecekan ke GoBiz minimal 2,5 detik per deposit).
                 </p>
 
-<pre>curl -X POST https://domain-anda.com/api/v1/payments/XS-PEDIA-482913/status \
-  -H "Authorization: Bearer &lt;access_token&gt;"</pre>
+<pre>const id = 'XS-PEDIA-482913';
 
-                <h3 class="font-bold text-sm mt-5 mb-2">Response: belum dibayar</h3>
-<pre>{
-  "success": true,
-  "message": "Belum ada pembayaran",
-  "data": {
-    "order_id": "XS-PEDIA-482913",
-    "amount": 1,
-    "status": "PENDING",
-    "paid_at": null,
-    ...
-  }
+while (true) {
+  const res = await fetch(`<%= baseUrl %>/h2h/deposit/status?id=${id}`);
+  const { data } = await res.json();
+  if (data.status !== 'pending') { console.log(data.status); break; }
+  await new Promise(r => setTimeout(r, 5000));
 }</pre>
 
                 <h3 class="font-bold text-sm mt-5 mb-2">Response: sudah dibayar</h3>
 <pre>{
   "success": true,
-  "message": "Pembayaran diterima",
   "data": {
-    "order_id": "XS-PEDIA-482913",
-    "amount": 1,
-    "status": "PAID",
-    "paid_at": "2026-12-14T08:17:02.000Z",
+    "id": "XS-PEDIA-482913",
+    "trx_id": "XS-PEDIA-482913",
+    "reff_id": "H2H2-1765075320000-K3X9A",
+    "provider": "gobiz",
+    "provider_id": "a1b2c3d4-...",
+    "nominal": 25000,
+    "provider_status": "paid",
+    "status": "paid",
+    "paid_at": "2026-12-15T08:03:41.000Z",
     ...
   }
 }</pre>
@@ -213,74 +235,78 @@
             <section id="history" class="section">
                 <div class="flex items-center gap-3 mb-2">
                     <span class="badge get">GET</span>
-                    <h2 class="text-xl font-extrabold">3. History — riwayat order</h2>
+                    <h2 class="text-xl font-extrabold">3. History — riwayat deposit</h2>
                 </div>
-                <code class="inline">/api/v1/payments?limit=20&amp;status=PAID</code>
+                <code class="inline">/h2h/deposit/history?limit=20&amp;status=paid</code>
                 <p class="text-slate-600 text-sm leading-relaxed mt-3 mb-3">
-                    Daftar order yang dibuat lewat gateway ini, urutan terbaru di atas. Parameter opsional:
-                    <code class="inline">limit</code> (1–200, default 50) dan <code class="inline">status</code>
-                    (<code class="inline">PENDING</code>, <code class="inline">PAID</code>, <code class="inline">CANCELLED</code>).
-                    Endpoint ini tidak perlu token.
+                    Daftar deposit terbaru di atas. Parameter opsional: <code class="inline">limit</code> (1–200, default 50) dan
+                    <code class="inline">status</code> (<code class="inline">pending</code>, <code class="inline">paid</code>,
+                    <code class="inline">cancelled</code>, <code class="inline">expired</code>).
                 </p>
+<pre>curl "<%= baseUrl %>/h2h/deposit/history?limit=2"
 
-<pre>curl "https://domain-anda.com/api/v1/payments?limit=2"</pre>
-
-<pre>{
+{
   "success": true,
-  "message": "Riwayat order",
   "data": {
     "total": 14,
     "count": 2,
     "orders": [
-      { "order_id": "XS-PEDIA-482913", "amount": 1, "status": "PAID", "created_at": "...", "paid_at": "..." },
-      { "order_id": "XS-PEDIA-191847", "amount": 25000, "status": "CANCELLED", "created_at": "...", "cancelled_at": "..." }
+      { "id": "XS-PEDIA-482913", "nominal": 25000, "status": "paid", ... },
+      { "id": "XS-PEDIA-191847", "nominal": 10000, "status": "cancelled", ... }
     ]
   }
 }</pre>
-
-                <p class="text-slate-600 text-sm leading-relaxed mt-4 mb-2">
-                    Untuk melihat riwayat transaksi asli dari GoBiz (journal), gunakan <code class="inline">POST /api/history</code>
-                    dengan body <code class="inline">{ "token": "...", "startTime": "2026-12-01T00:00:00Z" }</code>. <code class="inline">startTime</code> bersifat opsional (default 7 hari terakhir).
-                </p>
             </section>
 
             <!-- 4. CANCEL -->
             <section id="cancel" class="section">
                 <div class="flex items-center gap-3 mb-2">
-                    <span class="badge post">POST</span>
-                    <h2 class="text-xl font-extrabold">4. Cancel — batalkan order</h2>
+                    <span class="badge get">GET</span>
+                    <h2 class="text-xl font-extrabold">4. Cancel — batalkan deposit</h2>
                 </div>
-                <code class="inline">/api/v1/payments/{order_id}/cancel</code>
+                <code class="inline">/h2h/deposit/cancel?id=XS-PEDIA-191847</code>
                 <p class="text-slate-600 text-sm leading-relaxed mt-3 mb-3">
-                    Membatalkan order yang masih <code class="inline">PENDING</code>. Setelah dibatalkan, status
-                    <code class="inline">/status</code> tidak lagi mencari pembayaran untuk order tersebut. Order yang sudah
-                    <code class="inline">PAID</code> tidak bisa dibatalkan (409). Memanggil cancel pada order yang sudah
-                    <code class="inline">CANCELLED</code> akan mengembalikan data yang sama (idempoten). Tidak membutuhkan token.
+                    Membatalkan deposit yang masih <code class="inline">pending</code>. Sebelum dibatalkan, server mengecek ke GoBiz dulu
+                    supaya deposit yang ternyata sudah dibayar tidak ikut dibatalkan (hasilnya 409). Deposit yang sudah
+                    <code class="inline">cancelled</code> atau <code class="inline">expired</code> dikembalikan apa adanya.
                 </p>
+<pre>curl "<%= baseUrl %>/h2h/deposit/cancel?id=XS-PEDIA-191847"
 
-<pre>curl -X POST https://domain-anda.com/api/v1/payments/XS-PEDIA-191847/cancel</pre>
-
-                <h3 class="font-bold text-sm mt-5 mb-2">Response (200)</h3>
-<pre>{
+{
   "success": true,
-  "message": "Order dibatalkan",
   "data": {
-    "order_id": "XS-PEDIA-191847",
-    "amount": 25000,
-    "status": "CANCELLED",
-    "cancelled_at": "2026-12-14T08:20:11.000Z",
+    "id": "XS-PEDIA-191847",
+    "nominal": 10000,
+    "status": "cancelled",
+    "cancelled_at": "2026-12-15T08:05:11.000Z",
     ...
   }
 }</pre>
             </section>
 
-            <!-- Detail & QR -->
-            <section id="detail" class="section">
-                <h2 class="text-xl font-extrabold mb-3">Detail &amp; gambar QR</h2>
-                <div class="flex items-center gap-2 mb-2"><span class="badge get">GET</span><code class="text-sm font-bold">/api/v1/payments/{order_id}</code></div>
-                <p class="text-slate-600 text-sm leading-relaxed mb-3">Mengambil data order dari penyimpanan lokal tanpa mengecek ke GoBiz.</p>
-                <div class="flex items-center gap-2 mt-4 mb-2"><span class="badge get">GET</span><code class="text-sm font-bold">/api/v1/payments/{order_id}/qr.png</code></div>
-                <p class="text-slate-600 text-sm leading-relaxed mb-3">Mengembalikan gambar PNG QRIS untuk order. Bisa langsung dipakai sebagai <code class="inline">&lt;img src="..."&gt;</code>.</p>
+            <!-- QR -->
+            <section id="qr" class="section">
+                <h2 class="text-xl font-extrabold mb-3">Gambar QR &amp; halaman bayar</h2>
+                <div class="flex items-center gap-2 mb-2"><span class="badge get">GET</span><code class="text-sm font-bold">/qr/{id}</code></div>
+                <p class="text-slate-600 text-sm leading-relaxed mb-3">Gambar PNG QRIS. Bisa langsung dipakai sebagai <code class="inline">&lt;img src="..."&gt;</code> (nilai <code class="inline">qr_image</code>).</p>
+                <div class="flex items-center gap-2 mt-4 mb-2"><span class="badge get">GET</span><code class="text-sm font-bold">/pay/{id}</code></div>
+                <p class="text-slate-600 text-sm leading-relaxed">Halaman bayar berisi QR, nominal, hitung mundur, dan status yang diperbarui otomatis (nilai <code class="inline">pay_url</code>). Cocok langsung dikirim ke pelanggan.</p>
+            </section>
+
+            <!-- Nilai status -->
+            <section id="values" class="section">
+                <h2 class="text-xl font-extrabold mb-3">Nilai status</h2>
+                <div class="bg-white border border-slate-200 rounded-xl overflow-hidden text-sm">
+                    <table class="w-full">
+                        <thead class="bg-slate-50 text-left text-xs text-slate-500"><tr><th class="p-3">status</th><th class="p-3">Arti</th></tr></thead>
+                        <tbody class="divide-y divide-slate-100">
+                            <tr><td class="p-3 font-mono">pending</td><td class="p-3">Menunggu pembayaran</td></tr>
+                            <tr><td class="p-3 font-mono">paid</td><td class="p-3">Pembayaran diterima</td></tr>
+                            <tr><td class="p-3 font-mono">cancelled</td><td class="p-3">Dibatalkan lewat endpoint cancel</td></tr>
+                            <tr><td class="p-3 font-mono">expired</td><td class="p-3">Lewat <code class="inline">expires_at</code> tanpa pembayaran</td></tr>
+                        </tbody>
+                    </table>
+                </div>
             </section>
 
             <!-- Errors -->
@@ -291,13 +317,40 @@
                         <thead class="bg-slate-50 text-left text-xs text-slate-500"><tr><th class="p-3">HTTP</th><th class="p-3">code</th><th class="p-3">Arti</th></tr></thead>
                         <tbody class="divide-y divide-slate-100">
                             <tr><td class="p-3">400</td><td class="p-3 font-mono">INVALID_AMOUNT</td><td class="p-3">Nominal kosong, bukan bilangan bulat, atau di bawah Rp 1</td></tr>
-                            <tr><td class="p-3">400</td><td class="p-3 font-mono">INVALID_STATIC_QR</td><td class="p-3">String QRIS statis tidak valid</td></tr>
-                            <tr><td class="p-3">401</td><td class="p-3 font-mono">TOKEN_REQUIRED</td><td class="p-3">Header Authorization tidak dikirim</td></tr>
-                            <tr><td class="p-3">401</td><td class="p-3 font-mono">TOKEN_EXPIRED</td><td class="p-3">Access token kadaluarsa, lakukan refresh token</td></tr>
-                            <tr><td class="p-3">404</td><td class="p-3 font-mono">ORDER_NOT_FOUND</td><td class="p-3">Order ID tidak ditemukan</td></tr>
-                            <tr><td class="p-3">409</td><td class="p-3 font-mono">ORDER_ALREADY_PAID</td><td class="p-3">Order sudah dibayar, tidak bisa dibatalkan</td></tr>
+                            <tr><td class="p-3">400</td><td class="p-3 font-mono">ID_REQUIRED</td><td class="p-3">Parameter <code class="inline">id</code> tidak dikirim</td></tr>
+                            <tr><td class="p-3">404</td><td class="p-3 font-mono">ORDER_NOT_FOUND</td><td class="p-3">ID deposit tidak ditemukan</td></tr>
+                            <tr><td class="p-3">409</td><td class="p-3 font-mono">ORDER_ALREADY_PAID</td><td class="p-3">Deposit sudah dibayar, tidak bisa dibatalkan</td></tr>
+                            <tr><td class="p-3">429</td><td class="p-3 font-mono">RATE_LIMITED</td><td class="p-3">Terlalu banyak request create dari IP yang sama</td></tr>
+                            <tr><td class="p-3">503</td><td class="p-3 font-mono">GOBIZ_NOT_LINKED</td><td class="p-3">Akun GoBiz belum ditautkan ke server</td></tr>
+                            <tr><td class="p-3">503</td><td class="p-3 font-mono">GOBIZ_SESSION_EXPIRED</td><td class="p-3">Refresh token di server sudah tidak berlaku, pengelola perlu login ulang di dashboard</td></tr>
                             <tr><td class="p-3">502</td><td class="p-3 font-mono">UPSTREAM_ERROR</td><td class="p-3">Gagal menghubungi GoBiz</td></tr>
                             <tr><td class="p-3">500</td><td class="p-3 font-mono">INTERNAL_ERROR</td><td class="p-3">Kesalahan di server</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Setup -->
+            <section id="setup" class="section">
+                <h2 class="text-xl font-extrabold mb-3">Menautkan akun GoBiz (untuk pengelola)</h2>
+                <p class="text-slate-600 text-sm leading-relaxed mb-3">
+                    Agar pengguna API tidak perlu token, server harus menyimpan token merchant. Pilih salah satu cara:
+                </p>
+                <ol class="list-decimal pl-5 space-y-2 text-sm text-slate-600 leading-relaxed">
+                    <li><b>Lewat dashboard.</b> Login OTP di <a href="/" class="text-emerald-600 font-bold">dashboard</a>. Token otomatis ditautkan ke server. Kalau sudah login sebelumnya, tekan <b>Tautkan ke server</b> pada panel token di atas.</li>
+                    <li><b>Lewat environment variable</b> (disarankan untuk Vercel): isi <code class="inline">GOBIZ_ACCESS_TOKEN</code> dan <code class="inline">GOBIZ_REFRESH_TOKEN</code> dengan nilai dari panel token di atas, lalu redeploy.</li>
+                    <li><b>Lewat API:</b> <code class="inline">POST /auth/link</code> dengan body <code class="inline">{ "access_token": "...", "refresh_token": "..." }</code>.</li>
+                </ol>
+                <p class="text-slate-600 text-sm leading-relaxed mt-4 mb-2">Pengaturan opsional (environment variable):</p>
+                <div class="bg-white border border-slate-200 rounded-xl overflow-hidden text-sm">
+                    <table class="w-full">
+                        <tbody class="divide-y divide-slate-100">
+                            <tr><td class="p-3 font-mono">STATIC_QRIS</td><td class="p-3">QRIS statis merchant yang dipakai untuk membuat QRIS dinamis</td></tr>
+                            <tr><td class="p-3 font-mono">ORDER_EXPIRE_MINUTES</td><td class="p-3">Masa berlaku deposit, default 10</td></tr>
+                            <tr><td class="p-3 font-mono">RATE_LIMIT_PER_MIN</td><td class="p-3">Batas create per IP per menit, default 30 (0 untuk mematikan)</td></tr>
+                            <tr><td class="p-3 font-mono">BASE_URL</td><td class="p-3">Domain publik untuk <code class="inline">qr_image</code> dan <code class="inline">pay_url</code> (default dari request)</td></tr>
+                            <tr><td class="p-3 font-mono">GOBIZ_MERCHANT_ID</td><td class="p-3">Mengunci server ke satu merchant sejak awal</td></tr>
+                            <tr><td class="p-3 font-mono">ALLOW_MERCHANT_SWITCH</td><td class="p-3">Isi <code class="inline">1</code> untuk mengizinkan ganti merchant lewat dashboard</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -307,17 +360,25 @@
             <section id="notes" class="section">
                 <h2 class="text-xl font-extrabold mb-3">Catatan penting</h2>
                 <ul class="list-disc pl-5 space-y-2 text-sm text-slate-600 leading-relaxed">
-                    <li>Pencocokan pembayaran dilakukan berdasarkan <b>nominal</b> dan <b>waktu transaksi</b> setelah order dibuat. Satu transaksi GoBiz hanya bisa dipakai untuk satu order.</li>
-                    <li>Cancel hanya menutup order di sistem ini. Jika pelanggan tetap membayar QRIS yang sudah dibatalkan, dana tetap masuk ke GoBiz dan perlu ditangani manual (refund).</li>
-                    <li>Penyimpanan order memakai file <code class="inline">data/orders.json</code>. Di Vercel filesystem bersifat sementara, jadi untuk produksi gunakan database.</li>
-                    <li>Nominal diproses sebagai rupiah utuh. Tidak ada desimal.</li>
+                    <li>Pencocokan pembayaran memakai <b>nominal</b> dan <b>waktu transaksi</b> di antara pembuatan dan batas berlaku deposit. Satu transaksi GoBiz hanya bisa dipakai untuk satu deposit.</li>
+                    <li>Dua deposit pending dengan nominal sama dicocokkan berurutan dari yang paling lama. Untuk menghindari tertukar, pakai nominal berbeda atau buat deposit berikutnya setelah yang sebelumnya selesai.</li>
+                    <li>Cancel hanya menutup deposit di sistem ini. Jika pelanggan tetap membayar QRIS yang sudah dibatalkan atau kedaluwarsa, dana tetap masuk ke GoBiz dan perlu ditangani manual (refund).</li>
+                    <li>Penyimpanan deposit dan token memakai file. Di Vercel file hanya bertahan selama instance hidup, jadi untuk produksi gunakan database dan isi token lewat environment variable.</li>
+                    <li>Endpoint ini publik. Batas request create per IP aktif secara default.</li>
                 </ul>
             </section>
 
             <!-- Legacy -->
             <section id="legacy" class="section">
-                <h2 class="text-xl font-extrabold mb-3">Endpoint lama</h2>
-                <p class="text-slate-600 text-sm leading-relaxed mb-3">Endpoint berikut tetap tersedia untuk integrasi yang sudah berjalan:</p>
+                <h2 class="text-xl font-extrabold mb-3">Endpoint lain</h2>
+                <p class="text-slate-600 text-sm leading-relaxed mb-3">
+                    Endpoint <code class="inline">/api/v1/payments</code> yang dipakai dashboard masih tersedia
+                    (<code class="inline">POST /api/v1/payments</code> dengan body <code class="inline">{ "amount": 25000 }</code>,
+                    <code class="inline">GET /api/v1/payments</code>, <code class="inline">GET /api/v1/payments/{id}</code>,
+                    <code class="inline">POST /api/v1/payments/{id}/status</code>, <code class="inline">POST /api/v1/payments/{id}/cancel</code>).
+                    Header <code class="inline">Authorization: Bearer</code> bersifat opsional; tanpa header, server memakai token yang tertaut.
+                    Endpoint lama berikut tetap ada untuk integrasi yang sudah berjalan dan masih memakai token di body:
+                </p>
                 <ul class="space-y-1 text-sm font-mono text-slate-700">
                     <li><span class="badge get">GET</span> /api/qris/create?amount=&amp;static_qr=</li>
                     <li><span class="badge post">POST</span> /api/qris/status</li>
@@ -329,5 +390,36 @@
             </section>
         </main>
     </div>
+
+<script>
+(function () {
+    var out = document.getElementById('try-out');
+    var statusBtn = document.getElementById('try-status');
+    var lastId = null;
+
+    function show(j) { out.textContent = JSON.stringify(j, null, 2); }
+
+    document.getElementById('try-create').onclick = function () {
+        var n = document.getElementById('try-nominal').value;
+        out.textContent = 'Memproses...';
+        fetch('/h2h/deposit/create?' + new URLSearchParams({ nominal: n }))
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+                show(j);
+                if (j.success) { lastId = j.data.id; statusBtn.disabled = false; }
+            })
+            .catch(function (e) { out.textContent = 'Network error: ' + e.message; });
+    };
+
+    statusBtn.onclick = function () {
+        if (!lastId) return;
+        out.textContent = 'Memproses...';
+        fetch('/h2h/deposit/status?id=' + encodeURIComponent(lastId))
+            .then(function (r) { return r.json(); })
+            .then(show)
+            .catch(function (e) { out.textContent = 'Network error: ' + e.message; });
+    };
+})();
+</script>
 </body>
 </html>
