@@ -385,12 +385,29 @@ app.post('/auth/sync', limiter, async (req, res) => {
     }
 });
 
+// Tes notifikasi Telegram: GET /cron/test?key=<CRON_SECRET>. Menampilkan alasan kalau gagal.
+app.get('/cron/test', async (req, res) => {
+    try {
+        const secret = require('./secrets').CRON_SECRET || process.env.CRON_SECRET;
+        if (!secret || req.query.key !== secret) throw new HttpError(401, 'UNAUTHORIZED', 'Key salah');
+        const st = await session.status();
+        const ok = await require('./notifier').send('✅ <b>Tes notifikasi XS-PEDIA Pay</b>\nBot Telegram terhubung ke owner.');
+        res.json({
+            success: ok,
+            message: ok ? 'Pesan terkirim ke owner' : 'Telegram gagal: ' + (require('./notifier').getLastError() || 'bot/owner belum diisi'),
+            data: { database: store.mode, ...st }
+        });
+    } catch (e) {
+        sendErr(res, e);
+    }
+});
+
 // Dipanggil penjadwal eksternal (Vercel Cron Pro, cron-job.org, UptimeRobot) supaya token tetap
 // diperbarui meski tidak ada yang membuka dashboard. Wajib CRON_SECRET.
 // Vercel Cron mengirim Authorization: Bearer <CRON_SECRET>; pinger lain bisa memakai ?key=<CRON_SECRET>.
 app.get('/cron/refresh', async (req, res) => {
     try {
-        const secret = process.env.CRON_SECRET;
+        const secret = require('./secrets').CRON_SECRET || process.env.CRON_SECRET;
         const given = (req.get('authorization') || '').replace(/^Bearer\s+/i, '') || req.query.key;
         if (!secret || given !== secret) throw new HttpError(401, 'UNAUTHORIZED', 'CRON_SECRET salah atau belum diatur');
         const result = await session.ensureFresh({ force: req.query.force === '1' });

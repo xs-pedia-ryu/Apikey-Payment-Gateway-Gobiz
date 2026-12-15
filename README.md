@@ -43,6 +43,9 @@ Server hanya mau tertaut ke satu merchant. Set `GOBIZ_MERCHANT_ID` untuk mengunc
 - Setiap token baru dikirim ke owner lewat bot Telegram. Kalau refresh token ditolak GoBiz (sesi habis), owner juga diberi tahu untuk login ulang.
 - Di Vercel tidak ada proses yang berjalan terus. Supaya token tetap diperbarui walau dashboard tertutup, panggil `GET /cron/refresh?key=<CRON_SECRET>` tiap 5 menit dari penjadwal eksternal (cron-job.org, UptimeRobot, atau Vercel Cron di plan Pro). Tanpa itu, token tetap diperbarui otomatis pada request berikutnya yang butuh GoBiz (cek status pembayaran).
 
+## Membuat QRIS lewat API: token dicek dulu
+Setiap `GET /h2h/deposit/create` (dan create dari dashboard) memeriksa token sebelum QRIS dibuat: masa berlaku dicek, lalu GoBiz ditanya. Kalau ditolak, token diperbarui otomatis dan QRIS tetap dibuat. Pesan "Akun GoBiz belum ditautkan" hanya muncul kalau server memang belum pernah menerima token sama sekali (belum ada login dashboard dan env `GOBIZ_*` kosong); owner juga mendapat peringatan Telegram untuk kasus itu.
+
 ## Riwayat transaksi
 Semua order tersimpan di MongoDB (koleksi `orders`). Dashboard menampilkan riwayat di bawah QRIS: **Berhasil** (paid), **Gagal** (dibatalkan / kedaluwarsa), dan **Menunggu**, lengkap dengan total uang masuk.
 
@@ -52,26 +55,14 @@ Semua order tersimpan di MongoDB (koleksi `orders`). Dashboard menampilkan riway
 | DELETE | `/api/v1/payments/:id` | Hapus satu riwayat (wajib login dashboard) |
 | POST | `/api/v1/payments/clear` | Hapus massal, body `{ "scope": "failed" \| "paid" \| "finished" }` (wajib login dashboard) |
 
-Order yang masih `PENDING` tidak bisa dihapus. Transaksi GoBiz yang sudah dicocokkan tetap diingat di koleksi `used_journals`, jadi menghapus riwayat tidak membuat satu pembayaran bisa dipakai dua kali.
+Order dari API dan dashboard sama-sama masuk riwayat (ditandai badge **API** / **Dashboard**, field `source`). Order `PENDING` bisa diketuk untuk menampilkan QRIS-nya lagi dan otomatis `EXPIRED` setelah `ORDER_EXPIRE_MINUTES` (default 10 menit). Order yang masih `PENDING` tidak bisa dihapus. Transaksi GoBiz yang sudah dicocokkan tetap diingat di koleksi `used_journals`, jadi menghapus riwayat tidak membuat satu pembayaran bisa dipakai dua kali.
 
-## Environment variable
-| Nama | Fungsi |
-|---|---|
-| `MONGODB_URI` | Koneksi MongoDB. Tanpa ini, data jatuh ke file lokal `data/` (hanya untuk pengembangan) |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OWNER_ID` | Bot dan chat id owner penerima token baru |
-| `SEND_FULL_TOKENS` | `0` = token di Telegram disamarkan (default: dikirim utuh) |
-| `CRON_SECRET` | Kunci untuk `/cron/refresh` |
-| `TOKEN_REFRESH_MARGIN_SEC` | Perbarui token sekian detik sebelum kadaluarsa, default 300 |
-| `GOBIZ_ACCESS_TOKEN`, `GOBIZ_REFRESH_TOKEN` | Token awal merchant (opsional) |
-| `GOBIZ_MERCHANT_ID` | Kunci merchant (opsional) |
-| `STATIC_QRIS` | QRIS statis merchant |
-| `ORDER_EXPIRE_MINUTES` | Masa berlaku deposit, default 10 |
-| `RATE_LIMIT_PER_MIN` | Batas create per IP per menit, default 30 (0 = mati) |
-| `BASE_URL` | Domain publik untuk `qr_image` dan `pay_url` |
-
-Salin `.env.example` menjadi `.env` untuk menjalankan lokal. Di Vercel isi semuanya di Settings > Environment Variables. Jangan commit `.env`.
+## Kredensial (tanpa environment variable)
+MongoDB, bot Telegram, owner id, dan `CRON_SECRET` ditulis langsung di **`secrets.js`**. Jangan upload ke GitHub publik. Pengaturan lain (opsional, env): `STATIC_QRIS`, `ORDER_EXPIRE_MINUTES` (default 10), `RATE_LIMIT_PER_MIN`, `BASE_URL`, `TOKEN_REFRESH_MARGIN_SEC` (default 300), `SEND_FULL_TOKENS=0` (samarkan token di Telegram).
 
 Di MongoDB Atlas, buka **Network Access** dan izinkan `0.0.0.0/0` supaya Vercel bisa terhubung.
+
+Tes setelah deploy: buka `https://domain-anda/cron/test?key=<CRON_SECRET>`. Hasilnya menampilkan apakah Telegram terkirim (beserta alasan kalau gagal), mode database (`mongodb`), dan apakah server sudah tertaut. Owner harus menekan **Start** di bot Telegram sekali, kalau tidak Telegram menolak kiriman.
 
 ## Endpoint dashboard (v1)
 `/api/v1/payments` (create, history, detail, status, cancel, delete) tetap ada. Header `Authorization: Bearer` opsional untuk create/status/cancel, wajib untuk menghapus riwayat.

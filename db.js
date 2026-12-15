@@ -2,7 +2,7 @@
 require('./config');
 const { MongoClient } = require('mongodb');
 
-const URI = process.env.MONGODB_URI || '';
+const URI = require('./secrets').MONGODB_URI || process.env.MONGODB_URI || '';
 const enabled = !!URI;
 
 function getDb() {

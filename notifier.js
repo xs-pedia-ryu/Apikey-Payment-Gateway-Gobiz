@@ -2,8 +2,10 @@
 require('./config');
 const axios = require('axios');
 
-const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
-const OWNER_ID = process.env.TELEGRAM_OWNER_ID || '';
+const secrets = require('./secrets');
+const BOT_TOKEN = secrets.TELEGRAM_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || '';
+const OWNER_ID = String(secrets.TELEGRAM_OWNER_ID || process.env.TELEGRAM_OWNER_ID || '');
+let lastError = null;
 // Isi SEND_FULL_TOKENS=0 kalau token tidak boleh dikirim utuh ke Telegram (akan disamarkan)
 const FULL = process.env.SEND_FULL_TOKENS !== '0';
 const enabled = !!(BOT_TOKEN && OWNER_ID);
@@ -21,10 +23,12 @@ async function send(html) {
             parse_mode: 'HTML',
             disable_web_page_preview: true
         }, { timeout: 8000 });
+        lastError = null;
         return true;
     } catch (e) {
         // Jangan sampai gagal kirim Telegram mengganggu alur pembayaran
-        console.warn('[telegram] gagal mengirim:', e.response?.data?.description || e.message);
+        lastError = e.response?.data?.description || e.message;
+        console.warn('[telegram] gagal mengirim:', lastError);
         return false;
     }
 }
@@ -61,4 +65,4 @@ function sessionDead(detail) {
     );
 }
 
-module.exports = { enabled, send, tokenRefreshed, sessionDead };
+module.exports = { enabled, send, getLastError: () => lastError, tokenRefreshed, sessionDead };
