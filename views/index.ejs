@@ -287,8 +287,12 @@ function clearLogs() { state.logs = []; renderLogs(); }
 /* ==================== HTTP helper ==================== */
 async function api(url, method = 'GET', body = null, auth = false) {
     const headers = { 'Content-Type': 'application/json' };
-    // Kalau server sudah tertaut, server memakai token miliknya sendiri
-    if (auth && window.XS_SERVER_LINKED !== true) headers.Authorization = 'Bearer ' + (localStorage.getItem(LS.access) || '');
+    // Token selalu dikirim; server memakainya dan menautkan dirinya sendiri kalau belum tertaut
+    if (auth) {
+        headers.Authorization = 'Bearer ' + (localStorage.getItem(LS.access) || '');
+        const rt = localStorage.getItem(LS.refresh);
+        if (rt) headers['X-Refresh-Token'] = rt;
+    }
     let status = 0;
     let json = null;
     try {
