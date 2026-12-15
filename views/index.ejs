@@ -122,6 +122,7 @@
                             <span id="auto-dot" class="w-2 h-2 rounded-full bg-slate-300"></span>
                             <span id="auto-text">Cek otomatis nonaktif</span>
                         </div>
+                        <span id="pay-left" class="font-mono text-xs font-black text-amber-600"></span>
                         <label class="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
                             <input id="auto-toggle" type="checkbox" checked onchange="toggleAuto(this.checked)" class="accent-emerald-600 w-4 h-4">
                             Otomatis 5 detik
@@ -316,7 +317,7 @@ function toggleLog() {
 function clearLogs() { state.logs = []; renderLogs(); }
 
 /* ==================== HTTP helper ==================== */
-async function api(url, method = 'GET', body = null, auth = false) {
+async function api(url, method = 'GET', body = null, auth = false, quiet = false) {
     const headers = { 'Content-Type': 'application/json' };
     // Token selalu dikirim; server memakainya dan menautkan dirinya sendiri kalau belum tertaut
     if (auth) {
@@ -337,7 +338,7 @@ async function api(url, method = 'GET', body = null, auth = false) {
     } catch (e) {
         json = { success: false, message: 'Network error: ' + e.message };
     }
-    logEntry(method, url, body, status, json);
+    if (!quiet) logEntry(method, url, body, status, json);
     return { status, json };
 }
 
@@ -490,11 +491,12 @@ async function createOrder() {
     }
 }
 
-async function openOrder(id) {
+async function openOrder(id, scroll = false) {
     const r = await api(`/api/v1/payments/${encodeURIComponent(id)}`, 'GET');
     if (r.json?.success) {
         setOrder(r.json.data);
         if (state.order.status === 'PENDING') startAuto();
+        if (scroll) $('card-pay').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else {
         localStorage.removeItem(LS.currentOrder);
     }
@@ -539,6 +541,33 @@ function renderStatus() {
     }
     renderCountdown();
 }
+
+const fmtLeft = (ms) => {
+    const t = Math.max(0, Math.ceil(ms / 1000));
+    return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+};
+
+// Tiap detik: perbarui sisa waktu QRIS yang tampil & baris pending di riwayat.
+// Begitu habis, minta server memutuskan (dibayar atau kedaluwarsa) tanpa menunggu siklus 5 detik.
+let expiryHandled = null;
+setInterval(() => {
+    const o = state.order;
+    const left = $('pay-left');
+    if (o && o.status === 'PENDING' && o.expires_at) {
+        const ms = Date.parse(o.expires_at) - Date.now();
+        left.textContent = ms > 0 ? 'sisa ' + fmtLeft(ms) : 'habis';
+        if (ms <= 0 && expiryHandled !== o.order_id && !state.checking) {
+            expiryHandled = o.order_id;
+            checkPayment(false).then(loadHistory);
+        }
+    } else {
+        left.textContent = '';
+    }
+    document.querySelectorAll('[data-exp]').forEach(n => {
+        const ms = Date.parse(n.dataset.exp) - Date.now();
+        n.textContent = ms > 0 ? 'sisa ' + fmtLeft(ms) : 'habis';
+    });
+}, 1000);
 
 function renderCountdown() {
     const pending = state.order?.status === 'PENDING';
@@ -659,11 +688,11 @@ function paintFilter() {
     });
 }
 
-async function loadHistory() {
+async function loadHistory(quiet = false) {
     paintFilter();
     const q = new URLSearchParams({ limit: '50' });
     if (HIST_QUERY[state.histFilter]) q.set('status', HIST_QUERY[state.histFilter]);
-    const r = await api('/api/v1/payments?' + q, 'GET');
+    const r = await api('/api/v1/payments?' + q, 'GET', null, false, quiet === true);
     const box = $('history');
     const data = r.json?.data;
     if (!data) {
@@ -683,13 +712,20 @@ async function loadHistory() {
     box.innerHTML = orders.map(o => {
         const h = HIST[o.status] || { label: o.status, icon: '', cls: 'bg-slate-100 text-slate-600' };
         const when = o.status === 'PAID' && o.paid_at ? o.paid_at : o.cancelled_at || o.created_at;
-        const del = o.status === 'PENDING' ? '' :
+        const pending = o.status === 'PENDING';
+        const src = o.source === 'api'
+            ? '<span class="ml-1 text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600">API</span>'
+            : '<span class="ml-1 text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">Dashboard</span>';
+        const hint = pending
+            ? `<p class="text-[11px] font-bold text-emerald-600">Ketuk untuk lihat QRIS · <span data-exp="${o.expires_at}"></span></p>`
+            : `<p class="text-[11px] text-slate-400">${new Date(when).toLocaleString('id-ID')}</p>`;
+        const del = pending ? '' :
             `<button data-del="${o.order_id}" title="Hapus" class="shrink-0 w-7 h-7 rounded-lg text-slate-300 hover:text-rose-600 hover:bg-rose-50 font-black">×</button>`;
         return `
-        <div class="flex items-center gap-2 p-3 rounded-xl border border-slate-100 hover:border-emerald-300 transition">
+        <div class="flex items-center gap-2 p-3 rounded-xl border ${pending ? 'border-amber-200 bg-amber-50/40' : 'border-slate-100'} hover:border-emerald-300 transition">
             <button data-open="${o.order_id}" class="flex-1 min-w-0 text-left">
-                <p class="font-mono text-xs font-bold truncate">${o.order_id}</p>
-                <p class="text-[11px] text-slate-400">${new Date(when).toLocaleString('id-ID')}</p>
+                <p class="font-mono text-xs font-bold truncate">${o.order_id}${src}</p>
+                ${hint}
             </button>
             <div class="text-right shrink-0">
                 <p class="font-extrabold text-sm">${rupiah(o.amount)}</p>
@@ -742,7 +778,7 @@ $('history').addEventListener('click', (e) => {
     const del = e.target.closest('[data-del]');
     if (del) return deleteHistory(del.dataset.del);
     const open = e.target.closest('[data-open]');
-    if (open) openOrder(open.dataset.open);
+    if (open) openOrder(open.dataset.open, true);
 });
 $('hist-filter').addEventListener('click', (e) => {
     const b = e.target.closest('[data-f]');
@@ -792,6 +828,12 @@ $('drop').addEventListener('drop', (e) => {
 $('phone').addEventListener('keydown', (e) => { if (e.key === 'Enter') requestOtp(); });
 $('otp').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyOtp(); });
 $('otp').addEventListener('input', (e) => { e.target.value = digitsOnly(e.target.value).slice(0, 4); });
+
+/* ==================== Polling riwayat ==================== */
+// Order yang dibuat lewat API muncul sendiri, dan yang pending otomatis berubah jadi berhasil / kedaluwarsa
+setInterval(() => {
+    if (!document.hidden && !$('view-app').classList.contains('hidden')) loadHistory(true);
+}, 15000);
 
 /* ==================== Init ==================== */
 (function init() {
