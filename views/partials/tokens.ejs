@@ -158,6 +158,25 @@
         });
     }
 
+    // Minta server memberikan token terbaru (server yang memegang dan memperbarui token). Tanpa login ulang.
+    var syncing = false;
+    function autoSync() {
+        if (syncing) return;
+        syncing = true;
+        var t = tokens();
+        post('/auth/sync', { access_token: t.access, refresh_token: t.refresh }).then(function (r) {
+            syncing = false;
+            var d = r.json && r.json.data;
+            if (r.status === 200 && r.json && r.json.success && d && d.access_token) {
+                localStorage.setItem(LS.access, d.access_token);
+                if (d.refresh_token) localStorage.setItem(LS.refresh, d.refresh_token);
+                render({ noAuto: true });
+            } else {
+                setState(false, 'Access token kadaluarsa');   // tombol Perbarui token tetap tersedia sebagai cadangan
+            }
+        }).catch(function () { syncing = false; setState(null, 'Tidak bisa memeriksa token'); });
+    }
+
     function render(opts) {
         opts = opts || {};
         var t = tokens();
@@ -171,6 +190,7 @@
         setState(null, 'Memeriksa token...');
         post('/api/validate', { token: t.access }).then(function (r) {
             if (r.status === 200) setState(true, 'Token aktif dan valid');
+            else if (!opts.noAuto) { setState(null, 'Access token kadaluarsa, memperbarui otomatis...'); autoSync(); }
             else setState(false, 'Access token kadaluarsa');
         }).catch(function () { setState(null, 'Tidak bisa memeriksa token'); });
 
