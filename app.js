@@ -5,6 +5,7 @@ const QRCode = require('qrcode');
 const GoMerchant = require('./GoMerchant');
 const Session = require('./session');
 const store = require('./store');
+const kv = require('./kv');
 const { HttpError } = require('./errors');
 const { STATIC_QRIS, RATE_LIMIT_PER_MIN, BASE_URL, ORDER_EXPIRE_MINUTES } = require('./config');
 
@@ -395,7 +396,7 @@ app.get('/cron/test', async (req, res) => {
         res.json({
             success: ok,
             message: ok ? 'Pesan terkirim ke owner' : 'Telegram gagal: ' + (require('./notifier').getLastError() || 'bot/owner belum diisi'),
-            data: { database: store.mode, ...st }
+            data: { database: store.mode, ...st, lock: await kv.peekLock('gobiz_refresh') }
         });
     } catch (e) {
         sendErr(res, e);

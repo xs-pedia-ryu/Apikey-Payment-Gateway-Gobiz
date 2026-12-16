@@ -73,4 +73,18 @@ async function releaseLock(name) {
     } catch (_) { /* kunci akan habis sendiri */ }
 }
 
-module.exports = { mode, get, set, acquireLock, releaseLock };
+// Diagnosis: kapan kunci berakhir (until, epoch ms). null kalau tidak ada.
+async function peekLock(name) {
+    try {
+        if (mode === 'mongodb') {
+            const d = await (await col()).findOne({ _id: `lock:${name}` });
+            return d ? { until: d.until, now: Date.now(), held: d.until > Date.now() } : null;
+        }
+        const until = fileLocks.get(name) || 0;
+        return { until, now: Date.now(), held: until > Date.now() };
+    } catch (e) {
+        return { error: e.message };
+    }
+}
+
+module.exports = { mode, get, set, acquireLock, releaseLock, peekLock };
