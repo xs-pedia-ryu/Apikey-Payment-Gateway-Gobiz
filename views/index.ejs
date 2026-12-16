@@ -345,8 +345,9 @@ async function api(url, method = 'GET', body = null, auth = false, quiet = false
 // Panggilan yang butuh token. Tanpa pembaruan otomatis: kalau GoBiz menolak sesinya, minta login ulang.
 async function authedApi(url, method = 'GET', body = null) {
     const r = await api(url, method, body, true);
-    if (r.status === 401 || r.json?.code === 'GOBIZ_SESSION_EXPIRED') {
-        logout('Sesi GoBiz habis, silakan login ulang');
+    // Hanya token browser yang ditolak (401) yang membuat user keluar. Token server yang habis ditangani server.
+    if (r.status === 401) {
+        logout('Sesi habis, silakan login ulang');
     }
     return r;
 }
