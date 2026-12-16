@@ -19,6 +19,7 @@ const LOCK = 'gobiz_refresh';
 const LOCK_MS = 15000;           // kunci refresh; kalau pemegangnya macet, kunci habis sendiri dalam waktu ini
 const WAIT_STEP_MS = 300;        // jeda saat menunggu refresh dari instance lain
 const WAIT_TRIES = 55;           // maksimal ~16 detik menunggu
+const FALLBACK_REFRESH_MS = 20 * 60e3; // kalau masa berlaku token tidak terbaca (JWE), refresh tiap 20 menit
 const CACHE_MS = 2000;           // jeda minimal antar pembacaan ke MongoDB
 const MAX_HASHES = 60;           // jumlah jejak token lama yang diingat (untuk mengenali dashboard yang belum sinkron)
 const ALERT_GAP_MS = 6 * 3600e3; // peringatan "sesi habis" ke Telegram paling sering sekali per 6 jam
@@ -152,32 +153,23 @@ class Session {
             }
             throw new HttpError(503, 'GOBIZ_NOT_LINKED', 'Akun GoBiz belum ditautkan ke server. Login di dashboard terlebih dahulu');
         }
-
-        await this.ensureFresh();
-        if (!this.s.access_token) await this.refresh('expired');
+        // Tanpa refresh otomatis: token yang ditolak GoBiz berarti harus login OTP ulang di dashboard
+        if (!this.s.access_token) throw EXPIRED();
 
         if (this.verified.version === this.s.version && Date.now() - this.verified.at < VERIFY_TTL_MS && this.s.merchant_id) {
             return this.s.merchant_id;
         }
 
-        const tried = this.s.access_token;
-        const check = () => this.sdk.getMe(this.s.access_token);
         let user;
         try {
-            user = await check();
+            user = await this.sdk.getMe(this.s.access_token);
         } catch (e) {
             if (e.response?.status !== 401) {
                 // GoBiz sedang bermasalah (bukan token): lanjut kalau merchant sudah diketahui
                 if (this.s.merchant_id) return this.s.merchant_id;
                 throw new HttpError(502, 'UPSTREAM_ERROR', 'Gagal menghubungi GoBiz');
             }
-            await this.refresh('expired', tried);
-            try {
-                user = await check();
-            } catch (e2) {
-                if (e2.response?.status === 401) throw EXPIRED();
-                throw e2;
-            }
+            throw EXPIRED();
         }
 
         const mid = user?.user?.merchant_id || this.s.merchant_id || null;
@@ -221,12 +213,20 @@ class Session {
 
     // ---------- refresh ----------
 
+    // Masa berlaku tidak terbaca: anggap perlu refresh kalau belum pernah atau sudah lewat FALLBACK_REFRESH_MS
+    _refreshOverdue() {
+        return !this.s.last_refresh_at || Date.now() - Date.parse(this.s.last_refresh_at) > FALLBACK_REFRESH_MS;
+    }
+
     // Perbarui kalau access token sudah hilang atau hampir kadaluarsa
     async ensureFresh({ force = false } = {}) {
         await this.load();
+        // Pengecekan/refresh otomatis dimatikan. Hanya permintaan manual (force) yang memperbarui token.
+        if (!force) return { refreshed: false, reason: 'auto_disabled' };
         if (!this.isLinked()) return { refreshed: false, reason: 'not_linked' };
         const exp = this.s.expires_at || (this.s.access_token ? jwtExp(this.s.access_token) : null);
-        const due = force || !this.s.access_token || (exp && exp - Date.now() < TOKEN_REFRESH_MARGIN_SEC * 1000);
+        const due = force || !this.s.access_token ||
+            (exp ? exp - Date.now() < TOKEN_REFRESH_MARGIN_SEC * 1000 : this._refreshOverdue());
         if (!due) return { refreshed: false, reason: 'still_valid' };
         const v = this.s.version;
         try {
@@ -345,16 +345,7 @@ class Session {
     // Jalankan fn(accessToken, merchantId). Refresh dulu kalau hampir habis; kalau 401, refresh sekali lalu ulangi.
     async run(fn) {
         await this.requireLinked();
-        await this.ensureFresh();
-        if (!this.s.access_token) await this.refresh('expired');
-
-        const tried = this.s.access_token;
-        try {
-            return await fn(tried, await this._merchantId());
-        } catch (e) {
-            if (e.response?.status !== 401) throw e;
-        }
-        await this.refresh('expired', tried);
+        if (!this.s.access_token) throw EXPIRED();
         try {
             return await fn(this.s.access_token, await this._merchantId());
         } catch (e) {

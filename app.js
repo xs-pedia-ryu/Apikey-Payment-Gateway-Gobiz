@@ -702,9 +702,8 @@ if (!process.env.VERCEL) {
     app.listen(PORT, () => {
         console.log(`XS-PEDIA Gateway berjalan di port ${PORT} (database: ${store.mode})`);
     });
-    // Server yang hidup terus: cek token tiap menit dan perbarui sebelum kadaluarsa
+    // Server yang hidup terus: hanya merapikan order yang kedaluwarsa (token tidak dicek otomatis)
     const tick = () => {
-        session.ensureFresh().catch((e) => console.warn('[session] auto-refresh:', e.message));
         sweepExpired().catch(() => {});
     };
     setTimeout(tick, 3000);

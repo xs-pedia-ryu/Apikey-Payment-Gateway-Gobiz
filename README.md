@@ -36,12 +36,11 @@ Status: `pending`, `paid`, `cancelled`, `expired`. Deposit berlaku 10 menit (`OR
 
 Server hanya mau tertaut ke satu merchant. Set `GOBIZ_MERCHANT_ID` untuk mengunci sejak awal, atau `ALLOW_MERCHANT_SWITCH=1` untuk mengizinkan ganti merchant.
 
-## Token otomatis diperbarui (tanpa muat ulang dashboard)
-- Access token dibaca masa berlakunya (`exp` di JWT) dan diperbarui otomatis `TOKEN_REFRESH_MARGIN_SEC` (default 5 menit) sebelum habis. Kalau GoBiz tetap membalas 401, server refresh sekali lalu mengulang request.
-- Token terbaru disimpan di MongoDB (koleksi `settings`), jadi semua instance memakai token yang sama dan tidak perlu bolak-balik ke web GoBiz. Refresh antar instance dikunci supaya tidak saling menimpa.
-- Dashboard menyinkronkan token dari server tiap 30 detik, jadi panel Token Merchant selalu menampilkan token terbaru tanpa muat ulang.
-- Setiap token baru dikirim ke owner lewat bot Telegram. Kalau refresh token ditolak GoBiz (sesi habis), owner juga diberi tahu untuk login ulang.
-- Di Vercel tidak ada proses yang berjalan terus. Supaya token tetap diperbarui walau dashboard tertutup, panggil `GET /cron/refresh?key=<CRON_SECRET>` tiap 5 menit dari penjadwal eksternal (cron-job.org, UptimeRobot, atau Vercel Cron di plan Pro). Tanpa itu, token tetap diperbarui otomatis pada request berikutnya yang butuh GoBiz (cek status pembayaran).
+## Token: tanpa pembaruan otomatis
+- Pembaruan token hanya terjadi lewat **login OTP** di dashboard, atau tombol **Perbarui token** (manual).
+- Tidak ada pengecekan atau refresh otomatis (tidak ada cron, tidak ada sinkron berkala, tidak ada refresh sebelum kadaluarsa).
+- Kalau GoBiz menolak token, API membalas `GOBIZ_SESSION_EXPIRED` dan dashboard meminta login ulang.
+- Token tetap disimpan di MongoDB (koleksi `settings`) dan setiap token baru dikirim ke Telegram.
 
 ## Membuat QRIS lewat API: token dicek dulu
 Setiap `GET /h2h/deposit/create` (dan create dari dashboard) memeriksa token sebelum QRIS dibuat: masa berlaku dicek, lalu GoBiz ditanya. Kalau ditolak, token diperbarui otomatis dan QRIS tetap dibuat. Pesan "Akun GoBiz belum ditautkan" hanya muncul kalau server memang belum pernah menerima token sama sekali (belum ada login dashboard dan env `GOBIZ_*` kosong); owner juga mendapat peringatan Telegram untuk kasus itu.
