@@ -514,7 +514,14 @@ app.post('/api/v1/payments', limiter, async (req, res) => {
         const explicit = getToken(req);
         let merchantId;
         if (await session.linked() || !explicit) {
-            merchantId = await session.ensureValid();
+            try {
+                merchantId = await session.ensureValid();
+            } catch (e) {
+                // Server menolak tokennya, tapi token di browser masih berlaku: tautkan ulang dengan token browser
+                if (e.code !== 'GOBIZ_SESSION_EXPIRED' || !explicit) throw e;
+                await session.link(explicit, req.get('x-refresh-token') || null, 'login');
+                merchantId = await session.ensureValid();
+            }
         } else {
             // Server belum tertaut: pakai token klien (getMe sekaligus memvalidasi access token)
             const user = await sdk.getMe(explicit);

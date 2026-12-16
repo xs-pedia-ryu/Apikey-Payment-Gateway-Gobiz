@@ -154,7 +154,7 @@ class Session {
             throw new HttpError(503, 'GOBIZ_NOT_LINKED', 'Akun GoBiz belum ditautkan ke server. Login di dashboard terlebih dahulu');
         }
         // Tanpa refresh otomatis: token yang ditolak GoBiz berarti harus login OTP ulang di dashboard
-        if (!this.s.access_token) throw EXPIRED();
+        if (!this.s.access_token) throw await this._expired('access token kosong');
 
         if (this.verified.version === this.s.version && Date.now() - this.verified.at < VERIFY_TTL_MS && this.s.merchant_id) {
             return this.s.merchant_id;
@@ -169,7 +169,7 @@ class Session {
                 if (this.s.merchant_id) return this.s.merchant_id;
                 throw new HttpError(502, 'UPSTREAM_ERROR', 'Gagal menghubungi GoBiz');
             }
-            throw EXPIRED();
+            throw await this._expired('access token ditolak GoBiz');
         }
 
         const mid = user?.user?.merchant_id || this.s.merchant_id || null;
@@ -179,6 +179,16 @@ class Session {
         }
         this.verified = { at: Date.now(), version: this.s.version };
         return mid;
+    }
+
+    // Token ditolak GoBiz: catat, beri tahu owner lewat Telegram (paling sering sekali per 6 jam), lalu minta login ulang
+    async _expired(detail) {
+        this.s.last_error = { at: new Date().toISOString(), detail };
+        const alert = Date.now() - (this.s.last_alert_at || 0) > ALERT_GAP_MS;
+        if (alert) this.s.last_alert_at = Date.now();
+        try { await this.save(); } catch (_) { /* abaikan */ }
+        if (alert) await notifier.expiredNotice(detail);
+        return EXPIRED();
     }
 
     // Tidak mengandung token
@@ -345,11 +355,11 @@ class Session {
     // Jalankan fn(accessToken, merchantId). Refresh dulu kalau hampir habis; kalau 401, refresh sekali lalu ulangi.
     async run(fn) {
         await this.requireLinked();
-        if (!this.s.access_token) throw EXPIRED();
+        if (!this.s.access_token) throw await this._expired('access token kosong');
         try {
             return await fn(this.s.access_token, await this._merchantId());
         } catch (e) {
-            if (e.response?.status === 401) throw EXPIRED();
+            if (e.response?.status === 401) throw await this._expired('access token ditolak GoBiz');
             throw e;
         }
     }

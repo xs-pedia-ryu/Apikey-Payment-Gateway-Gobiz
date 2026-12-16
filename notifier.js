@@ -65,4 +65,13 @@ function sessionDead(detail) {
     );
 }
 
-module.exports = { enabled, send, getLastError: () => lastError, tokenRefreshed, sessionDead };
+function expiredNotice(detail) {
+    return send(
+        `⚠️ <b>Access token GoBiz kadaluarsa</b>\n` +
+        `GoBiz menolak token yang tersimpan di server, jadi pembuatan QRIS dan cek pembayaran belum bisa jalan.\n` +
+        `Buka dashboard dan login OTP ulang.\n` +
+        (detail ? `\nDetail: <code>${esc(detail)}</code>` : '')
+    );
+}
+
+module.exports = { enabled, send, getLastError: () => lastError, tokenRefreshed, sessionDead, expiredNotice };
