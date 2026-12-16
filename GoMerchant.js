@@ -1,4 +1,6 @@
 const axios = require('axios');
+// Batas waktu ke GoBiz: respons yang menggantung tidak boleh menahan kunci refresh token
+const http = axios.create({ timeout: 10000 });
 const { v4: uuidv4 } = require('uuid');
 const QRCode = require('qrcode');
 
@@ -77,7 +79,7 @@ class GoMerchant {
             phone_number: phoneNumber,
             country_code: '62'
         };
-        const response = await axios.post(`${this.baseUrl}/goid/login/request`, payload, {
+        const response = await http.post(`${this.baseUrl}/goid/login/request`, payload, {
             headers: this.headers()
         });
         return response.data;
@@ -92,7 +94,7 @@ class GoMerchant {
             },
             grant_type: 'otp'
         };
-        const response = await axios.post(`${this.baseUrl}/goid/token`, payload, {
+        const response = await http.post(`${this.baseUrl}/goid/token`, payload, {
             headers: this.headers()
         });
         return response.data;
@@ -106,21 +108,21 @@ class GoMerchant {
                 refresh_token: refreshToken
             }
         };
-        const response = await axios.post(`${this.baseUrl}/goid/token`, payload, {
+        const response = await http.post(`${this.baseUrl}/goid/token`, payload, {
             headers: this.headers()
         });
         return response.data;
     }
 
     async getMe(accessToken) {
-        const response = await axios.get(`${this.baseUrl}/v1/users/me`, {
+        const response = await http.get(`${this.baseUrl}/v1/users/me`, {
             headers: this.headers(accessToken)
         });
         return response.data;
     }
 
     async getPayouts(accessToken) {
-        const response = await axios.get(`${this.baseUrl}/v1/merchants/payouts?page=1&per=50`, {
+        const response = await http.get(`${this.baseUrl}/v1/merchants/payouts?page=1&per=50`, {
             headers: this.headers(accessToken)
         });
         return response.data;
@@ -144,7 +146,7 @@ class GoMerchant {
                 op: 'and'
             }]
         };
-        const response = await axios.post(`${this.baseUrl}/journals/search`, payload, {
+        const response = await http.post(`${this.baseUrl}/journals/search`, payload, {
             headers: {
                 ...this.headers(accessToken),
                 'accept': 'application/vnd.journal.v1+json'

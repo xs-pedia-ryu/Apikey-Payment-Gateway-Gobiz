@@ -16,6 +16,9 @@ const { TOKEN_REFRESH_MARGIN_SEC } = require('./config');
 
 const KEY = 'gobiz_session';
 const LOCK = 'gobiz_refresh';
+const LOCK_MS = 15000;           // kunci refresh; kalau pemegangnya macet, kunci habis sendiri dalam waktu ini
+const WAIT_STEP_MS = 300;        // jeda saat menunggu refresh dari instance lain
+const WAIT_TRIES = 55;           // maksimal ~16 detik menunggu
 const CACHE_MS = 2000;           // jeda minimal antar pembacaan ke MongoDB
 const MAX_HASHES = 60;           // jumlah jejak token lama yang diingat (untuk mengenali dashboard yang belum sinkron)
 const ALERT_GAP_MS = 6 * 3600e3; // peringatan "sesi habis" ke Telegram paling sering sekali per 6 jam
@@ -157,6 +160,7 @@ class Session {
             return this.s.merchant_id;
         }
 
+        const tried = this.s.access_token;
         const check = () => this.sdk.getMe(this.s.access_token);
         let user;
         try {
@@ -167,7 +171,7 @@ class Session {
                 if (this.s.merchant_id) return this.s.merchant_id;
                 throw new HttpError(502, 'UPSTREAM_ERROR', 'Gagal menghubungi GoBiz');
             }
-            await this.refresh('expired');
+            await this.refresh('expired', tried);
             try {
                 user = await check();
             } catch (e2) {
@@ -226,43 +230,52 @@ class Session {
         if (!due) return { refreshed: false, reason: 'still_valid' };
         const v = this.s.version;
         try {
-            await this.refresh(force ? 'manual' : 'auto');
+            // stale: token yang tadi dianggap hampir habis; kalau sudah diganti pihak lain, tidak perlu refresh lagi
+            await this.refresh(force ? 'manual' : 'auto', force ? null : this.s.access_token);
             return { refreshed: this.s.version !== v };
         } catch (e) {
             return { refreshed: false, error: e.code || e.message };
         }
     }
 
-    // Satu refresh pada satu waktu: dalam satu proses (single-flight) dan antar instance (kunci di MongoDB)
-    refresh(reason = 'auto') {
+    // Satu refresh pada satu waktu: dalam satu proses (single-flight) dan antar instance (kunci di MongoDB).
+    // stale = access token yang ditolak GoBiz menurut pemanggil. Kalau token sudah diganti (oleh request
+    // atau instance lain), tidak perlu refresh lagi.
+    refresh(reason = 'auto', stale = null) {
         if (!this.refreshing) {
-            this.refreshing = this._refresh(reason).finally(() => { this.refreshing = null; });
+            this.refreshing = this._refresh(reason, stale).finally(() => { this.refreshing = null; });
         }
         return this.refreshing;
     }
 
-    async _refresh(reason) {
+    _alreadyFresh(stale) {
+        return !!stale && !!this.s.access_token && this.s.access_token !== stale;
+    }
+
+    async _refresh(reason, stale = null) {
         await this.load(true);
         if (!this.s.refresh_token) throw EXPIRED();
+        if (this._alreadyFresh(stale)) return;
 
         if (reason === 'manual' && this.s.last_refresh_at &&
             Date.now() - Date.parse(this.s.last_refresh_at) < MANUAL_GAP_MS) return;
 
         const versionBefore = this.s.version;
-        const got = await kv.acquireLock(LOCK, 30000);
-        if (!got) {
-            // Instance lain sedang refresh: tunggu hasilnya
-            for (let i = 0; i < 24; i++) {
-                await sleep(500);
-                await this.load(true);
-                if (this.s.version !== versionBefore) return;
-            }
-            throw new HttpError(503, 'REFRESH_BUSY', 'Pembaruan token sedang berjalan, coba lagi sebentar');
+        let got = await kv.acquireLock(LOCK, LOCK_MS);
+        // Instance lain sedang refresh: tunggu sampai token diganti atau kunci dilepas, lalu coba ambil kunci sendiri
+        for (let i = 0; !got && i < WAIT_TRIES; i++) {
+            await sleep(WAIT_STEP_MS);
+            await this.load(true);
+            if (this.s.version !== versionBefore || this._alreadyFresh(stale)) return;
+            got = await kv.acquireLock(LOCK, LOCK_MS);
         }
+        if (!got) throw new HttpError(503, 'REFRESH_BUSY', 'Pembaruan token sedang berjalan, coba lagi sebentar');
 
+        // Notifikasi Telegram dikirim SETELAH kunci dilepas, supaya Telegram yang lambat tidak menahan refresh
+        const notify = { refreshed: null, dead: null };
         try {
             await this.load(true);
-            if (this.s.version !== versionBefore) return; // sudah diperbarui instance lain
+            if (this.s.version !== versionBefore || this._alreadyFresh(stale)) return;
             const oldRefresh = this.s.refresh_token;
 
             let body;
@@ -271,7 +284,7 @@ class Session {
             } catch (e) {
                 const st = e.response?.status;
                 if (st && st >= 400 && st < 500) {
-                    await this._markDead(`HTTP ${st}`);
+                    notify.dead = await this._markDead(`HTTP ${st}`);
                     throw EXPIRED();
                 }
                 // Gangguan jaringan/5xx di GoBiz: token belum tentu rusak, jangan dianggap habis
@@ -280,7 +293,7 @@ class Session {
 
             const pair = pickTokens(body);
             if (!pair.access) {
-                await this._markDead('respon refresh tanpa access token');
+                notify.dead = await this._markDead('respon refresh tanpa access token');
                 throw EXPIRED();
             }
 
@@ -296,25 +309,27 @@ class Session {
             });
             this._remember(this.s.access_token, this.s.refresh_token);
             await this.save();
-
-            await notifier.tokenRefreshed({
+            notify.refreshed = {
                 access: this.s.access_token,
                 refresh: this.s.refresh_token,
                 reason,
                 expiresAt: this.s.expires_at,
                 merchantId: this.s.merchant_id
-            });
+            };
         } finally {
             await kv.releaseLock(LOCK);
+            if (notify.dead) await notifier.sessionDead(notify.dead);
+            if (notify.refreshed) await notifier.tokenRefreshed(notify.refreshed);
         }
     }
 
+    // Tandai sesi mati. Mengembalikan detail kalau peringatan Telegram perlu dikirim (dikirim setelah kunci dilepas).
     async _markDead(detail) {
         this.s.last_error = { at: new Date().toISOString(), detail };
         const alert = Date.now() - (this.s.last_alert_at || 0) > ALERT_GAP_MS;
         if (alert) this.s.last_alert_at = Date.now();
         try { await this.save(); } catch (_) { /* abaikan */ }
-        if (alert) await notifier.sessionDead(detail);
+        return alert ? detail : null;
     }
 
     async _merchantId() {
@@ -333,15 +348,15 @@ class Session {
         await this.ensureFresh();
         if (!this.s.access_token) await this.refresh('expired');
 
-        const attempt = async () => fn(this.s.access_token, await this._merchantId());
+        const tried = this.s.access_token;
         try {
-            return await attempt();
+            return await fn(tried, await this._merchantId());
         } catch (e) {
             if (e.response?.status !== 401) throw e;
         }
-        await this.refresh('expired');
+        await this.refresh('expired', tried);
         try {
-            return await attempt();
+            return await fn(this.s.access_token, await this._merchantId());
         } catch (e) {
             if (e.response?.status === 401) throw EXPIRED();
             throw e;
